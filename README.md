@@ -156,6 +156,8 @@ The launcher's choices are these environment variables:
 | `RECOMP_INK_COLOR` | `100` | Ink & Color: how much richer the colours get, `0`..`100` |
 | `RECOMP_INK_SHARPEN` | `100` | Ink & Color: contrast-adaptive sharpening, `0`..`100` |
 | `RECOMP_INK_LINES` | `100` | Ink & Color: outline strength, `0`..`100` (far lines are lighter) |
+| `RECOMP_PRESENT_TIMING` | `auto` | frame pacing: `auto` shows the 60 frames evenly -- locked to the display on 60/120/240 Hz, exactly 1/60 s apart under G-Sync/FreeSync; on 144/165 Hz without VRR it cannot be even and the log and F3 overlay say so. `legacy` = show each frame as soon as it is ready. Windows |
+| `RECOMP_VBLANK_SYNC` | `display` | the emulated vblank follows the display's refreshes where it can (`free` = its own 60.000 Hz) |
 
 **Keyboard.** The game window must have focus. Remap keys and controller
 inputs in the launcher (**Controls...**: click a box, press the key or the
