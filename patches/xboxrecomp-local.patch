@@ -1019,7 +1019,7 @@ index 260fa3f..024fe4a 100644
  /**
   * Set controller vibration.
 diff --git a/src/kernel/CMakeLists.txt b/src/kernel/CMakeLists.txt
-index 84634eb..bd41df3 100644
+index 84634eb..4042423 100644
 --- a/src/kernel/CMakeLists.txt
 +++ b/src/kernel/CMakeLists.txt
 @@ -6,6 +6,7 @@ cmake_minimum_required(VERSION 3.20)
@@ -1042,7 +1042,7 @@ index 84634eb..bd41df3 100644
      # platform is an INTERFACE target on Windows: it contributes the src/
      # include path that "platform/xbox_winnt.h" resolves against.
      target_link_libraries(xbox_kernel PUBLIC platform kernel32 bcrypt)
-+elseif(EMSCRIPTEN)
++elseif(EMSCRIPTEN OR APPLE)
 +    # kernel_crypto.c is self-contained; nothing calls into OpenSSL.
 +    target_link_libraries(xbox_kernel PUBLIC platform)
  else()
@@ -1543,7 +1543,7 @@ index b6e73e0..3e3a938 100644
 +    }
 +}
 diff --git a/src/kernel/kernel_file.c b/src/kernel/kernel_file.c
-index e9d974c..9218e36 100644
+index e9d974c..d4a5f2e 100644
 --- a/src/kernel/kernel_file.c
 +++ b/src/kernel/kernel_file.c
 @@ -336,7 +336,7 @@ static BOOL translate_obj_path(PXBOX_OBJECT_ATTRIBUTES ObjectAttributes,
@@ -1555,7 +1555,39 @@ index e9d974c..9218e36 100644
      PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
      PXBOX_OBJECT_ATTRIBUTES ObjectAttributes, PXBOX_IO_STATUS_BLOCK IoStatusBlock,
      PLARGE_INTEGER AllocationSize, ULONG FileAttributes, ULONG ShareAccess,
-@@ -1262,7 +1262,7 @@ static int posix_obj_path(PXBOX_OBJECT_ATTRIBUTES oa, char* host_path, size_t n)
+@@ -1095,6 +1095,20 @@ NTSTATUS __stdcall xbox_RenameFileByHandle(
+ /* ====================  POSIX backend  =================================== */
+ /* ======================================================================== */
+ 
++#include <stdlib.h>
++/* RECOMP_FILE_TRACE=1: every file call of the POSIX backend on stderr as
++ * [FTRACE] lines (path, disposition, sizes, results). Read once. */
++static int ftrace_on(void)
++{
++    static int on = -1;
++    if (on < 0) {
++        const char *e = getenv("RECOMP_FILE_TRACE");
++        on = (e && *e && *e != '0') ? 1 : 0;
++    }
++    return on;
++}
++#define FTRACE(...) do { if (ftrace_on()) { fprintf(stderr, "  [FTRACE] " __VA_ARGS__); fputc('\n', stderr); } } while (0)
++
+ /* Convert Xbox access mask + disposition to POSIX open() flags. */
+ static int posix_open_flags(ACCESS_MASK access, ULONG disposition)
+ {
+@@ -1209,6 +1223,10 @@ int xbox_host_parent_exists(const xbox_host_char *host_path)
+     return stat(dir, &st) == 0 && S_ISDIR(st.st_mode);
+ }
+ 
++#ifndef STATUS_DIRECTORY_NOT_EMPTY
++#define STATUS_DIRECTORY_NOT_EMPTY ((NTSTATUS)0xC0000101L)
++#endif
++
+ static NTSTATUS errno_to_status(int e)
+ {
+     switch (e) {
+@@ -1262,7 +1280,7 @@ static int posix_obj_path(PXBOX_OBJECT_ATTRIBUTES oa, char* host_path, size_t n)
      return xbox_translate_path(xbox_path, host_path, (DWORD)n) ? 1 : 0;
  }
  
@@ -1564,7 +1596,7 @@ index e9d974c..9218e36 100644
      PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
      PXBOX_OBJECT_ATTRIBUTES ObjectAttributes, PXBOX_IO_STATUS_BLOCK IoStatusBlock,
      PLARGE_INTEGER AllocationSize, ULONG FileAttributes, ULONG ShareAccess,
-@@ -1371,6 +1371,7 @@ NTSTATUS __stdcall xbox_NtCreateFile(
+@@ -1371,6 +1389,7 @@ NTSTATUS __stdcall xbox_NtCreateFile(
              }
          }
          XBOX_TRACE(XBOX_LOG_FILE, "NtCreateFile FAILED: %s (errno=%d)", host_path, e);
@@ -1572,7 +1604,122 @@ index e9d974c..9218e36 100644
          if (IoStatusBlock) {
              IoStatusBlock->Status = st;
              IoStatusBlock->Information = 0;
-@@ -2013,3 +2014,28 @@ NTSTATUS __stdcall xbox_NtQuerySymbolicLinkObject(
+@@ -1385,6 +1404,9 @@ NTSTATUS __stdcall xbox_NtCreateFile(
+         IoStatusBlock->Status = STATUS_SUCCESS;
+         IoStatusBlock->Information = (CreateDisposition == XBOX_FILE_CREATE) ? 2 : 1;
+     }
++    FTRACE("create '%s' disp=%u opts=0x%X access=0x%X: ok handle=%p info=%lu", host_path,
++           (unsigned)CreateDisposition, (unsigned)CreateOptions, (unsigned)DesiredAccess, *FileHandle,
++           IoStatusBlock ? (unsigned long)IoStatusBlock->Information : 0ul);
+     XBOX_TRACE(XBOX_LOG_FILE, "NtCreateFile: %s -> handle=%p", host_path, *FileHandle);
+     return STATUS_SUCCESS;
+ }
+@@ -1405,10 +1427,20 @@ NTSTATUS __stdcall xbox_NtReadFile(
+     }
+ 
+     overwrite_settle(fd);
+-    if (ByteOffset && ByteOffset->QuadPart >= 0)
+-        lseek(fd, (off_t)ByteOffset->QuadPart, SEEK_SET);
+-
+-    ssize_t n = read(fd, Buffer, Length);
++    /* An explicit offset: one pread, as Windows passes it in the OVERLAPPED.
++     * lseek + read on a shared fd let two guest threads (loader and stream
++     * manager) swap positions between the calls. The file pointer still
++     * ends after the data, as on NT. (SSX3-recomp PR #33) */
++    ssize_t n;
++    if (ByteOffset && ByteOffset->QuadPart >= 0) {
++        n = pread(fd, Buffer, Length, (off_t)ByteOffset->QuadPart);
++        if (n >= 0)
++            lseek(fd, (off_t)ByteOffset->QuadPart + n, SEEK_SET);
++    } else {
++        n = read(fd, Buffer, Length);
++    }
++    FTRACE("read %s off=%lld len=%u -> %zd", w32_handle_path(FileHandle) ? w32_handle_path(FileHandle) : "?",
++           ByteOffset ? (long long)ByteOffset->QuadPart : -1LL, (unsigned)Length, n);
+     if (n < 0) {
+         XBOX_TRACE(XBOX_LOG_FILE, "NtReadFile(handle=%p) errno=%d", FileHandle, errno);
+         IoStatusBlock->Status = STATUS_UNSUCCESSFUL;
+@@ -1442,10 +1474,16 @@ NTSTATUS __stdcall xbox_NtWriteFile(
+     }
+ 
+     overwrite_settle(fd);
+-    if (ByteOffset && ByteOffset->QuadPart >= 0)
+-        lseek(fd, (off_t)ByteOffset->QuadPart, SEEK_SET);
+-
+-    ssize_t n = write(fd, Buffer, Length);
++    ssize_t n;
++    if (ByteOffset && ByteOffset->QuadPart >= 0) {   /* see NtReadFile */
++        n = pwrite(fd, Buffer, Length, (off_t)ByteOffset->QuadPart);
++        if (n >= 0)
++            lseek(fd, (off_t)ByteOffset->QuadPart + n, SEEK_SET);
++    } else {
++        n = write(fd, Buffer, Length);
++    }
++    FTRACE("write %s off=%lld len=%u -> %zd", w32_handle_path(FileHandle) ? w32_handle_path(FileHandle) : "?",
++           ByteOffset ? (long long)ByteOffset->QuadPart : -1LL, (unsigned)Length, n);
+     if (n < 0) {
+         XBOX_TRACE(XBOX_LOG_FILE, "NtWriteFile(handle=%p) errno=%d", FileHandle, errno);
+         IoStatusBlock->Status = STATUS_UNSUCCESSFUL;
+@@ -1497,6 +1535,8 @@ NTSTATUS __stdcall xbox_NtQueryInformationFile(
+     if (fd < 0)
+         return STATUS_INVALID_HANDLE;
+ 
++    FTRACE("queryinfo %s class=%d", w32_handle_path(FileHandle) ? w32_handle_path(FileHandle) : "?",
++           (int)FileInformationClass);
+     struct stat st;
+     if (FileInformationClass != XboxFilePositionInformation) {
+         /* Not for a position query: XAPI SetEndOfFile makes one before it
+@@ -1570,6 +1610,8 @@ NTSTATUS __stdcall xbox_NtSetInformationFile(
+     if (fd < 0)
+         return STATUS_INVALID_HANDLE;
+ 
++    FTRACE("setinfo %s class=%d", w32_handle_path(FileHandle) ? w32_handle_path(FileHandle) : "?",
++           (int)FileInformationClass);
+     switch (FileInformationClass) {
+         case XboxFilePositionInformation: {
+             PXBOX_FILE_POSITION_INFORMATION info = (PXBOX_FILE_POSITION_INFORMATION)FileInformation;
+@@ -1625,7 +1667,14 @@ NTSTATUS __stdcall xbox_NtSetInformationFile(
+                 const char* p = w32_handle_path(FileHandle);
+                 if (p) {
+                     xbox_log(XBOX_LOG_INFO, XBOX_LOG_FILE, "delete %s", p);
+-                    unlink(p);
++                    /* A directory (XDeleteSaveGame removes the save's own
++                     * folder last) needs rmdir; unlink fails on it. (PR #33) */
++                    if (unlink(p) != 0 && rmdir(p) != 0) {
++                        FTRACE("delete-on-close %s: %s", p, strerror(errno));
++                        IoStatusBlock->Status = errno == ENOTEMPTY ? STATUS_DIRECTORY_NOT_EMPTY
++                                                                  : errno_to_status(errno);
++                        return IoStatusBlock->Status;
++                    }
+                 }
+             }
+             IoStatusBlock->Status = STATUS_SUCCESS;
+@@ -1726,6 +1775,8 @@ NTSTATUS __stdcall xbox_NtQueryVolumeInformationFile(
+     (void)Length;
+     if (!IoStatusBlock || !FsInformation)
+         return STATUS_INVALID_PARAMETER;
++    FTRACE("queryvolume %s class=%d", w32_handle_path(FileHandle) ? w32_handle_path(FileHandle) : "?",
++           (int)FsInformationClass);
+ 
+     switch (FsInformationClass) {
+         case XboxFileFsSizeInformation: {
+@@ -1882,6 +1933,7 @@ NTSTATUS __stdcall xbox_NtQueryDirectoryFile(
+     for (;;) {
+         de = readdir(ctx->dir);
+         if (!de) {
++            FTRACE("querydir %s pattern '%s': no more files", dpath ? dpath : "?", ctx->pattern);
+             closedir(ctx->dir);
+             ctx->dir = NULL;
+             ctx->handle = NULL;
+@@ -1895,6 +1947,7 @@ NTSTATUS __stdcall xbox_NtQueryDirectoryFile(
+             break;
+     }
+ 
++    FTRACE("querydir %s pattern '%s': '%s'", dpath ? dpath : "?", ctx->pattern, de->d_name);
+     char full[MAX_PATH];
+     snprintf(full, sizeof(full), "%s/%s", dpath ? dpath : ".", de->d_name);
+     if (stat(full, &st) != 0)
+@@ -2013,3 +2066,28 @@ NTSTATUS __stdcall xbox_NtQuerySymbolicLinkObject(
          *ReturnedLength = (ULONG)strlen(target);
      return STATUS_SUCCESS;
  }
@@ -3040,7 +3187,7 @@ index 412bbf7..15107ed 100644
                  break;  /* rest of the table is empty */
              }
 diff --git a/src/kernel/kernel_xbox.c b/src/kernel/kernel_xbox.c
-index 41d8c21..51e76e1 100644
+index 41d8c21..8c80bb7 100644
 --- a/src/kernel/kernel_xbox.c
 +++ b/src/kernel/kernel_xbox.c
 @@ -13,6 +13,8 @@
@@ -3052,7 +3199,77 @@ index 41d8c21..51e76e1 100644
  
  /* ============================================================================
   * Exported Data Objects
-@@ -219,6 +221,13 @@ NTSTATUS __stdcall xbox_ExQueryNonVolatileSetting(
+@@ -149,9 +151,8 @@ NTSTATUS __stdcall xbox_XeUnloadSection(PXBE_SECTION_HEADER Section)
+  * else: SSX 3 dated its saves two hours early in CEST.
+  *
+  * Windows has all of it (GetTimeZoneInformation). POSIX hosts give the
+- * offset in effect now and the zone names, not the rule: the bias is the
+- * current offset with no daylight dates, which is right until the next
+- * change of clocks during a run. */
++ * offsets and the zone names; the daylight dates are found by scanning
++ * this year for the isdst changes (from SSX3-recomp PR #33). */
+ typedef struct { uint8_t month, day, dow, hour; } XboxTzDate;
+ static struct {
+     int32_t bias, std_bias, dlt_bias;
+@@ -201,14 +202,53 @@ static void tz_init(void)
+         tz_name4(s_tz.dlt_name, dn);
+     }
+ #else
++    /* POSIX: the same fields from the C library. The offsets come from
++     * tm_gmtoff; the DST dates from scanning this year hour by hour for the
++     * isdst changes, written the Win32 way (month, week of month 1-5 with 5 =
++     * last, day of week, local hour at the change: standard time going into
++     * DST, daylight time coming out). Without this a Mac or Linux host gave
++     * XAPI UTC, and SSX 3's saves showed the wrong time. */
+     {
+-        time_t now = time(NULL);
+-        struct tm lt;
++        time_t now = time(NULL), t, start;
++        struct tm tm, prev;
++        long std_off = 0, dst_off = 0;
++        int have_std = 0, have_dst = 0;
++
+         tzset();
+-        if (localtime_r(&now, &lt))
+-            s_tz.bias = (int32_t)(-lt.tm_gmtoff / 60);
++        localtime_r(&now, &tm);
++        tm.tm_mon = 0; tm.tm_mday = 1; tm.tm_hour = 0; tm.tm_min = 0; tm.tm_sec = 0;
++        tm.tm_isdst = -1;
++        start = mktime(&tm);
++        localtime_r(&start, &prev);
++        for (t = start; t < start + 367L * 86400L; t += 3600) {
++            localtime_r(&t, &tm);
++            if (tm.tm_isdst > 0) { dst_off = tm.tm_gmtoff; have_dst = 1; }
++            else                 { std_off = tm.tm_gmtoff; have_std = 1; }
++            if (t != start && (tm.tm_isdst > 0) != (prev.tm_isdst > 0)) {
++                static const int mdays[12] = {31,28,31,30,31,30,31,31,30,31,30,31};
++                int y = tm.tm_year + 1900, mon = tm.tm_mon;
++                int dim = mdays[mon] + (mon == 1 && ((y % 4 == 0 && y % 100) || y % 400 == 0));
++                XboxTzDate d;
++                d.month = (uint8_t)(mon + 1);
++                d.day   = (uint8_t)(tm.tm_mday + 7 > dim ? 5 : (tm.tm_mday - 1) / 7 + 1);
++                d.dow   = (uint8_t)tm.tm_wday;
++                d.hour  = (uint8_t)((prev.tm_hour + 1) % 24);   /* the clock before the change */
++                if (tm.tm_isdst > 0) s_tz.dlt_date = d; else s_tz.std_date = d;
++            }
++            prev = tm;
++        }
++        if (!have_std) std_off = dst_off;
++        s_tz.bias = (int32_t)(-std_off / 60);
++        s_tz.std_bias = 0;
++        s_tz.dlt_bias = have_dst ? (int32_t)(-(dst_off - std_off) / 60) : 0;
+         tz_name4(s_tz.std_name, tzname[0]);
+         tz_name4(s_tz.dlt_name, tzname[1]);
++        xbox_log(XBOX_LOG_INFO, XBOX_LOG_XBOX,
++                 "time zone %s/%s: bias %d min, DST bias %d, DST %u/%u wd%u %u:00 -> std %u/%u wd%u %u:00",
++                 tzname[0] ? tzname[0] : "?", tzname[1] ? tzname[1] : "?",
++                 (int)s_tz.bias, (int)s_tz.dlt_bias,
++                 s_tz.dlt_date.month, s_tz.dlt_date.day, s_tz.dlt_date.dow, s_tz.dlt_date.hour,
++                 s_tz.std_date.month, s_tz.std_date.day, s_tz.std_date.dow, s_tz.std_date.hour);
+     }
+ #endif
+ }
+@@ -219,15 +259,37 @@ NTSTATUS __stdcall xbox_ExQueryNonVolatileSetting(
      if (!Value)
          return STATUS_INVALID_PARAMETER;
      tz_init();
@@ -3066,6 +3283,32 @@ index 41d8c21..51e76e1 100644
  
      xbox_log(XBOX_LOG_DEBUG, XBOX_LOG_XBOX,
          "ExQueryNonVolatileSetting: index=0x%02X len=%u", ValueIndex, ValueLength);
+ 
+     switch (ValueIndex) {
+     case XC_LANGUAGE:
+-        /* English = 1 */
++        /* The console's language (XGetLanguage): 1 English, 2 Japanese,
++         * 3 German, 4 French, 5 Spanish, 6 Italian, 7 Korean, 8 Chinese,
++         * 9 Portuguese. RECOMP_LANGUAGE = that number or en/ja/de/fr/es/it/
++         * ko/zh/pt (the launchers' Language setting); English otherwise. */
+         if (ValueLength >= sizeof(ULONG)) {
+-            *(PULONG)Value = 1;
++            static const char *codes[] = {"en", "ja", "de", "fr", "es", "it", "ko", "zh", "pt"};
++            const char *e = getenv("RECOMP_LANGUAGE");
++            ULONG lang = 1;
++            int k;
++            if (e && *e) {
++                if (atoi(e) >= 1 && atoi(e) <= 9)
++                    lang = (ULONG)atoi(e);
++                else
++                    for (k = 0; k < 9; k++)
++                        if ((e[0] | 0x20) == codes[k][0] && (e[1] | 0x20) == codes[k][1])
++                            lang = (ULONG)(k + 1);
++            }
++            *(PULONG)Value = lang;
+             if (Type) *Type = 4; /* REG_DWORD */
+             if (ResultLength) *ResultLength = sizeof(ULONG);
+         }
 diff --git a/src/kernel/nv2a_exec_backend.h b/src/kernel/nv2a_exec_backend.h
 new file mode 100644
 index 0000000..b3253b3
@@ -11767,7 +12010,7 @@ index 0b2d723..f612ac4 100644
      fflush(stderr);
  }
 diff --git a/src/kernel/xbox_memory_layout.c b/src/kernel/xbox_memory_layout.c
-index 0f1c02e..962db88 100644
+index 0f1c02e..0e771e0 100644
 --- a/src/kernel/xbox_memory_layout.c
 +++ b/src/kernel/xbox_memory_layout.c
 @@ -450,11 +450,11 @@ static const struct { uint32_t offset; uint32_t busy_mask; } NV2A_ACK[] = {
@@ -11930,7 +12173,7 @@ index 0f1c02e..962db88 100644
      n = (s_fb_pitch * s_fb_height) / 4;
      for (i = 0; i < n; i++) {
          sum = sum * 33u + p[i];
-@@ -1449,6 +1500,151 @@ volatile uint32_t *xbox_Nv2aRegPtr(uint32_t offset)
+@@ -1449,6 +1500,150 @@ volatile uint32_t *xbox_Nv2aRegPtr(uint32_t offset)
      return (volatile uint32_t *)((char *)g_nv2a_memory + offset);
  }
  
@@ -12000,9 +12243,8 @@ index 0f1c02e..962db88 100644
 +    volatile uint32_t *tc = (volatile uint32_t *)((uintptr_t)XBOX_HOST(XBOX_KERNEL_DATA_BASE + KDATA_TICK_COUNT));
 +    (void)unused;
 +    /* 1 ms sleeps: the kernel timer thread sets timeBeginPeriod(1). */
-+#ifdef _WIN32
++    /* On macOS the compat layer maps this to the interactive QoS class. */
 +    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
-+#endif
 +    while (!InterlockedCompareExchange(&g_nv2a_ack_stop, 0, 0)) {
 +        *tc = xbox_TickCountMs();
 +        Sleep(1);
@@ -12082,7 +12324,7 @@ index 0f1c02e..962db88 100644
  static DWORD WINAPI nv2a_ack_thread(LPVOID param)
  {
      volatile uint32_t *regs = (volatile uint32_t *)param;
-@@ -1515,6 +1711,49 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
+@@ -1515,6 +1710,49 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
              static uint32_t get_written = 0xFFFFFFFFu;  /* GET as we last left it */
              DWORD now_ms = GetTickCount();
              uint32_t put = *(volatile uint32_t *)((char *)regs + NV2A_USER_DMA_PUT);
@@ -12132,7 +12374,7 @@ index 0f1c02e..962db88 100644
              if (!flip_held
                      && (put != last_put || (now_ms - last_put_ms) > 2000)) {
                  /* Survey the segment the title just submitted, once. */
-@@ -1627,8 +1866,10 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
+@@ -1627,8 +1865,10 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
              static uint32_t last_start = 0xFFFFFFFFu;
              uint32_t start = *(volatile uint32_t *)((char *)regs + 0x600800);
              if (start != last_start) {
@@ -12144,7 +12386,7 @@ index 0f1c02e..962db88 100644
                  fflush(stderr);
              }
          }
-@@ -1647,21 +1888,64 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
+@@ -1647,21 +1887,64 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
           * up XNet. A live clock is also just the truth -- KeTickCount ticks on
           * hardware whether or not anyone is asleep. GetTickCount() shares the
           * millisecond unit, so the rate matches. */
@@ -12211,7 +12453,7 @@ index 0f1c02e..962db88 100644
      if (g_nv2a_ack_thread) {
          fprintf(stderr, "  NV2A busy-bit ack: %zu register(s) acknowledged\n",
                  sizeof(NV2A_ACK) / sizeof(NV2A_ACK[0]));
-@@ -1837,15 +2121,15 @@ int recomp_guest_longjmp(uint32_t buf_va, uint32_t value)
+@@ -1837,15 +2120,15 @@ int recomp_guest_longjmp(uint32_t buf_va, uint32_t value)
          /* The callee-saved registers and the stack, exactly as the CRT's
           * longjmp restores them: esp is the setjmp-time esp plus the return
           * address that setjmp's own ret would have popped. */
@@ -12232,7 +12474,7 @@ index 0f1c02e..962db88 100644
          g_ebp     = g_seh_ebp;
  
          s_jmp_used = i + 1;   /* the inner buffers died with their frames */
-@@ -1944,7 +2228,7 @@ static int watch_is_code(uint32_t va)
+@@ -1944,7 +2227,7 @@ static int watch_is_code(uint32_t va)
  static void watch_report(void)
  {
      const uint8_t *mem = (const uint8_t *)g_memory_offset;
@@ -12241,7 +12483,7 @@ index 0f1c02e..962db88 100644
      uint32_t esp = g_esp, i, shown = 0;
  
      if (now == g_watch_last)
-@@ -1962,7 +2246,7 @@ static void watch_report(void)
+@@ -1962,7 +2245,7 @@ static void watch_report(void)
          uint32_t v;
          if (!peek_readable(slot))
              break;
@@ -12250,7 +12492,7 @@ index 0f1c02e..962db88 100644
          if (watch_is_code(v)) {
              fprintf(stderr, "         [esp+%-4u] %08X\n", i * 4u, v);
              shown++;
-@@ -1979,7 +2263,7 @@ static void watch_report(void)
+@@ -1979,7 +2262,7 @@ static void watch_report(void)
              if (!peek_readable(slot))
                  break;
              fprintf(stderr, "         raw[esp+%-4u] %08X\n", i * 4u,
@@ -12259,7 +12501,7 @@ index 0f1c02e..962db88 100644
          }
      }
      fflush(stderr);
-@@ -2226,7 +2510,7 @@ static int watch_resolve(uint32_t *out)
+@@ -2226,7 +2509,7 @@ static int watch_resolve(uint32_t *out)
      for (k = 0; k < g_watch_derefs; k++) {
          if (!peek_readable(a))
              return 0;
@@ -12268,7 +12510,7 @@ index 0f1c02e..962db88 100644
          if (!a)
              return 0;
      }
-@@ -2295,8 +2579,7 @@ static int watch_arm(uint32_t va)
+@@ -2295,8 +2578,7 @@ static int watch_arm(uint32_t va)
                          "not armed\n", g_watch_va);
          return 0;
      }
@@ -12278,7 +12520,7 @@ index 0f1c02e..962db88 100644
      /* The page holding the guest dword, in host terms. */
      g_watch_page = (void *)(((uintptr_t)((const uint8_t *)g_memory_offset
                                           + g_watch_va)) & ~(uintptr_t)4095);
-@@ -2363,13 +2646,13 @@ void xbox_PeekSample(const char *label)
+@@ -2363,13 +2645,13 @@ void xbox_PeekSample(const char *label)
              end++;
          a = (uint32_t)va;
          for (k = 0; k < derefs && ok; k++) {
@@ -12294,7 +12536,7 @@ index 0f1c02e..962db88 100644
          else
              fprintf(stderr, " [%08X]=??", a);
          q = (*end == ',') ? end + 1 : end;
-@@ -2450,7 +2733,7 @@ static DWORD WINAPI xbox_watchdog_thread(LPVOID unused)
+@@ -2450,7 +2732,7 @@ static DWORD WINAPI xbox_watchdog_thread(LPVOID unused)
          uint32_t a = esp + i * 4;
          if (a < XBOX_STACK_BASE || a >= XBOX_STACK_TOP) break;
          fprintf(stderr, "    GS %08X %08X\n", a,
@@ -12303,7 +12545,7 @@ index 0f1c02e..962db88 100644
      }
      fflush(stderr);
      /* Counts only, without the report's lock: the thread being reported
-@@ -2766,7 +3049,7 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
+@@ -2766,7 +3048,7 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
       * Helper macro: convert Xbox VA to actual mapped address.
       * When g_memory_offset == 0 (ideal case), this is identity.
       */
@@ -12312,7 +12554,7 @@ index 0f1c02e..962db88 100644
  
      /*
       * Copy XBE header to base address.
-@@ -2989,7 +3272,7 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
+@@ -2989,7 +3271,7 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
               * slots, and kernel.h notes 366 is short by 12. A title importing
               * a high ordinal would have had its table truncated here. */
              for (uint32_t t = 0; t < XBOX_KERNEL_THUNK_TABLE_SIZE; t++) {
@@ -12321,7 +12563,7 @@ index 0f1c02e..962db88 100644
                  if (entry == 0) break;
                  thunk_count++;
              }
-@@ -3044,7 +3327,7 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
+@@ -3044,7 +3326,7 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
       * We use free space in the BSS area for the fake structures.
       */
      {
@@ -12330,7 +12572,7 @@ index 0f1c02e..962db88 100644
          #define MEM32_INIT(va, val) (*(uint32_t *)XBOX_VA(va) = (uint32_t)(val))
  
          /* Fake TIB at address 0x0 */
-@@ -3335,7 +3618,7 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
+@@ -3335,7 +3617,7 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
                      |= MCPX_AC97_CODEC_READY;
                  /* Before the trap is armed: this write would otherwise be
                   * the first thing to fault. */
@@ -12339,7 +12581,7 @@ index 0f1c02e..962db88 100644
                  fprintf(stderr, "  AC97: codec reported ready at 0x%08X"
                                  " (DirectSound will initialise)\n",
                          XBOX_MCPX_BASE + MCPX_AC97_CODEC_STATUS);
-@@ -3584,11 +3867,9 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
+@@ -3584,11 +3866,9 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
                          " contiguous window is not mapped\n");
              } else {
                  volatile uint32_t *via_tiled =
@@ -12353,7 +12595,7 @@ index 0f1c02e..962db88 100644
                  uint32_t saved = *via_contig;
  
                  *via_tiled = 0xA5C30F17u;
-@@ -3796,6 +4077,19 @@ ptrdiff_t xbox_GetMemoryOffset(void)
+@@ -3796,6 +4076,19 @@ ptrdiff_t xbox_GetMemoryOffset(void)
      return g_memory_offset;
  }
  
@@ -12373,7 +12615,7 @@ index 0f1c02e..962db88 100644
  /* ── Dynamic heap allocator ────────────────────────────────
   *
   * Simple bump allocator for MmAllocateContiguousMemory and similar.
-@@ -3945,7 +4239,7 @@ static int g_thread_stacks_used = 0;
+@@ -3945,7 +4238,7 @@ static int g_thread_stacks_used = 0;
  uint32_t xbox_AllocThreadTib(void)
  {
      /* XBOX_VA is scoped to the loader; the same arithmetic, spelled here. */
@@ -12382,7 +12624,7 @@ index 0f1c02e..962db88 100644
      const uint32_t tib_size = 0x40;
      uint32_t tib, block, thread_data, total;
  
-@@ -4636,7 +4930,7 @@ static uint32_t heap_alloc_locked(uint32_t size, uint32_t alignment)
+@@ -4636,7 +4929,7 @@ static uint32_t heap_alloc_locked(uint32_t size, uint32_t alignment)
              }
              g_heap_blocks[i].free = 0; g_heap_blocks[i].named = 0;
              result = g_heap_blocks[i].addr;
@@ -12391,7 +12633,7 @@ index 0f1c02e..962db88 100644
              return result;
          }
      }
-@@ -4683,7 +4977,7 @@ static uint32_t heap_alloc_locked(uint32_t size, uint32_t alignment)
+@@ -4683,7 +4976,7 @@ static uint32_t heap_alloc_locked(uint32_t size, uint32_t alignment)
      g_heap_next = result + size;
  
      /* Zero-fill the allocated block (Xbox memory is always zeroed) */
@@ -17521,10 +17763,20 @@ index dc7cd4b..dde45d0 100644
 +
  #endif /* XBOX_MEMORY_LAYOUT_H */
 diff --git a/src/platform/win32_compat.c b/src/platform/win32_compat.c
-index deeb2c2..d899dd2 100644
+index deeb2c2..36d067a 100644
 --- a/src/platform/win32_compat.c
 +++ b/src/platform/win32_compat.c
-@@ -38,8 +38,10 @@
+@@ -18,6 +18,9 @@
+ #include "win32_compat.h"
+ 
+ #include <pthread.h>
++#if defined(__APPLE__)
++#include <pthread/qos.h>
++#endif
+ #include <stdlib.h>
+ #include <string.h>
+ #include <strings.h>
+@@ -38,8 +41,10 @@
  #include <mach/mach.h>
  #include <mach/mach_vm.h>
  #else
@@ -17535,7 +17787,313 @@ index deeb2c2..d899dd2 100644
  
  /* ===================================================================== */
  /* Last-error (thread-local)                                             */
-@@ -1688,7 +1690,23 @@ VOID OutputDebugStringA(LPCSTR str)
+@@ -206,6 +211,7 @@ BOOL InitOnceExecuteOnce(PINIT_ONCE once, PINIT_ONCE_FN fn, PVOID param, PVOID *
+ 
+ /* Forward decl; the definition lives further down with the wait helpers. */
+ static void deadline_from_ms(DWORD ms, struct timespec *ts);
++static int cond_wait_until(pthread_cond_t *c, pthread_mutex_t *m, const struct timespec *mono);
+ 
+ static void cv_lazy_init(PCONDITION_VARIABLE cv)
+ {
+@@ -235,7 +241,7 @@ BOOL SleepConditionVariableCS(PCONDITION_VARIABLE cv, PCRITICAL_SECTION cs, DWOR
+     }
+     struct timespec ts;
+     deadline_from_ms(ms, &ts);
+-    int rc = pthread_cond_timedwait(c, m, &ts);
++    int rc = cond_wait_until(c, m, &ts);
+     if (rc == ETIMEDOUT) { SetLastError(WAIT_TIMEOUT); return FALSE; }
+     return TRUE;
+ }
+@@ -271,6 +277,9 @@ typedef struct w32_object {
+     /* event */
+     int             signaled;
+     int             manual_reset;
++    int             waiters;      /* threads blocked in wait_single on it */
++    unsigned        pulse_gen;    /* bumped by PulseEvent */
++    int             pulse_avail;  /* waiters a pulse may still release */
+ 
+     /* semaphore */
+     long            sem_count;
+@@ -677,9 +686,45 @@ BOOL DuplicateHandle(HANDLE srcProc, HANDLE src, HANDLE dstProc, PHANDLE dst,
+ }
+ 
+ /* ---- deadline helper -------------------------------------------------- */
++/* Deadlines are on the monotonic clock: Win32 timeouts are relative, and a
++ * wall-clock step (NTP, a manual change, waking from sleep) must not stretch
++ * or cut them -- the kernel timer/vblank thread waits like this. */
++static int cond_wait_until(pthread_cond_t *c, pthread_mutex_t *m, const struct timespec *mono)
++{
++    struct timespec now, rel;
++    clock_gettime(CLOCK_MONOTONIC, &now);
++    rel.tv_sec  = mono->tv_sec - now.tv_sec;
++    rel.tv_nsec = mono->tv_nsec - now.tv_nsec;
++    if (rel.tv_nsec < 0) { rel.tv_sec--; rel.tv_nsec += 1000000000L; }
++    if (rel.tv_sec < 0) return ETIMEDOUT;
++#if defined(__APPLE__)
++    return pthread_cond_timedwait_relative_np(c, m, &rel);
++#else
++    {
++        /* Conditions use the default (realtime) clock here: turn the
++         * remaining time into a realtime deadline at the last moment, so a
++         * clock step can only affect this one slice, which the callers
++         * re-check against the monotonic deadline. */
++        struct timespec abs;
++        clock_gettime(CLOCK_REALTIME, &abs);
++        abs.tv_sec  += rel.tv_sec;
++        abs.tv_nsec += rel.tv_nsec;
++        if (abs.tv_nsec >= 1000000000L) { abs.tv_sec++; abs.tv_nsec -= 1000000000L; }
++        int rc = pthread_cond_timedwait(c, m, &abs);
++        if (rc == ETIMEDOUT) {
++            clock_gettime(CLOCK_MONOTONIC, &now);
++            if (now.tv_sec < mono->tv_sec ||
++                (now.tv_sec == mono->tv_sec && now.tv_nsec < mono->tv_nsec))
++                rc = 0;   /* the wall clock jumped ahead: a spurious wake */
++        }
++        return rc;
++    }
++#endif
++}
++
+ static void deadline_from_ms(DWORD ms, struct timespec *ts)
+ {
+-    clock_gettime(CLOCK_REALTIME, ts);
++    clock_gettime(CLOCK_MONOTONIC, ts);
+     ts->tv_sec  += ms / 1000;
+     ts->tv_nsec += (long)(ms % 1000) * 1000000L;
+     if (ts->tv_nsec >= 1000000000L) { ts->tv_sec++; ts->tv_nsec -= 1000000000L; }
+@@ -719,7 +764,7 @@ static int waitable_due(w32_object *o)
+     struct timespec now;
+     if (o->waitable_triggered) return 1;
+     if (!o->waitable_armed) return 0;
+-    clock_gettime(CLOCK_REALTIME, &now);
++    clock_gettime(CLOCK_MONOTONIC, &now);
+     if (timespec_before(&now, &o->waitable_due_time)) return 0;
+     o->waitable_triggered = 1;
+     return 1;
+@@ -737,11 +782,20 @@ static DWORD wait_single(w32_object *o, DWORD ms)
+ 
+     pthread_mutex_lock(&o->lock);
+     DWORD result = WAIT_OBJECT_0;
++    unsigned pulse0 = o->pulse_gen;
++    int pulsed = 0, counted = 0;
+ 
+     for (;;) {
+         int ready = 0;
+         switch (o->kind) {
+-        case K_EVENT:  ready = o->signaled; break;
++        case K_EVENT:
++            ready = o->signaled;
++            /* A PulseEvent since this wait began releases it once. */
++            if (!ready && counted && o->pulse_gen != pulse0 && o->pulse_avail > 0) {
++                o->pulse_avail--;
++                ready = pulsed = 1;
++            }
++            break;
+         case K_THREAD: ready = o->exited;   break;
+         case K_SEM:    ready = (o->sem_count > 0); break;
+         case K_MUTEX:
+@@ -751,6 +805,10 @@ static DWORD wait_single(w32_object *o, DWORD ms)
+         default:       ready = 1; break;
+         }
+         if (ready) break;
++        if (o->kind == K_EVENT && !counted) {
++            o->waiters++;
++            counted = 1;
++        }
+ 
+         /* An armed timer has its own deadline. Waiting on the caller's alone
+          * would sleep straight past the due time, so take whichever comes
+@@ -762,23 +820,25 @@ static DWORD wait_single(w32_object *o, DWORD ms)
+             until = o->waitable_due_time;
+             bounded = 1;
+         }
+-        int rc = bounded ? pthread_cond_timedwait(&o->cond, &o->lock, &until)
++        int rc = bounded ? cond_wait_until(&o->cond, &o->lock, &until)
+                          : pthread_cond_wait(&o->cond, &o->lock);
+         if (rc == ETIMEDOUT && timed && !timespec_before(&until, &ts)) {
+             result = WAIT_TIMEOUT; break;
+         }
+     }
+ 
++    if (counted)
++        o->waiters--;
+     if (result == WAIT_OBJECT_0) {
+         switch (o->kind) {
+-        case K_EVENT: if (!o->manual_reset) o->signaled = 0; break;
++        case K_EVENT: if (!o->manual_reset && !pulsed) o->signaled = 0; break;
+         case K_WAITABLE_TIMER:
+             if (!o->waitable_manual_reset && o->waitable_period_ms > 0) {
+                 /* Periodic synchronization timer: the next expiry is one
+                  * period after the last due time (on the grid, catching up
+                  * if the waiter was late), and it stays armed. */
+                 struct timespec now;
+-                clock_gettime(CLOCK_REALTIME, &now);
++                clock_gettime(CLOCK_MONOTONIC, &now);
+                 do {
+                     long long ns = o->waitable_due_time.tv_nsec + (long long)o->waitable_period_ms * 1000000LL;
+                     o->waitable_due_time.tv_sec += (time_t)(ns / 1000000000LL);
+@@ -798,6 +858,28 @@ static DWORD wait_single(w32_object *o, DWORD ms)
+     return result;
+ }
+ 
++/* Would a wait on h succeed now? Does not consume anything. */
++static int obj_ready_peek(HANDLE h)
++{
++    w32_object *o;
++    int ready;
++    if (!h || h == PSEUDO_CURRENT_THREAD || h == PSEUDO_CURRENT_PROCESS)
++        return 1;
++    if (!(o = obj_from_handle(h)))     /* handles are table ids, not pointers */
++        return 0;
++    pthread_mutex_lock(&o->lock);
++    switch (o->kind) {
++    case K_EVENT:  ready = o->signaled; break;
++    case K_THREAD: ready = o->exited;   break;
++    case K_SEM:    ready = (o->sem_count > 0); break;
++    case K_MUTEX:  ready = (o->mtx_owner == 0 || o->mtx_owner == GetCurrentThreadId()); break;
++    case K_WAITABLE_TIMER: ready = waitable_due(o); break;
++    default:       ready = 1; break;
++    }
++    pthread_mutex_unlock(&o->lock);
++    return ready;
++}
++
+ DWORD WaitForSingleObject(HANDLE h, DWORD ms)
+ {
+     if (!h || h == PSEUDO_CURRENT_THREAD || h == PSEUDO_CURRENT_PROCESS)
+@@ -861,10 +943,17 @@ DWORD WaitForMultipleObjectsEx(DWORD count, const HANDLE *handles, BOOL waitAll,
+             return WAIT_IO_COMPLETION;
+ 
+         if (waitAll) {
++            /* Look first, take only when every object is ready: taking them
++             * one by one consumed auto-reset events, semaphore counts and
++             * mutexes of a set that was not complete yet. */
+             DWORD got = 0;
+             for (DWORD i = 0; i < count; i++)
+-                if (WaitForSingleObject(handles[i], 0) == WAIT_OBJECT_0) got++;
+-            if (got == count) return WAIT_OBJECT_0;
++                if (obj_ready_peek(handles[i])) got++;
++            if (got == count) {
++                for (DWORD i = 0; i < count; i++)
++                    WaitForSingleObject(handles[i], 0);
++                return WAIT_OBJECT_0;
++            }
+         } else {
+             for (DWORD i = 0; i < count; i++)
+                 if (WaitForSingleObject(handles[i], 0) == WAIT_OBJECT_0)
+@@ -873,7 +962,7 @@ DWORD WaitForMultipleObjectsEx(DWORD count, const HANDLE *handles, BOOL waitAll,
+ 
+         if (timed) {
+             struct timespec now;
+-            clock_gettime(CLOCK_REALTIME, &now);
++            clock_gettime(CLOCK_MONOTONIC, &now);
+             if (now.tv_sec > ts.tv_sec ||
+                 (now.tv_sec == ts.tv_sec && now.tv_nsec >= ts.tv_nsec))
+                 return WAIT_TIMEOUT;
+@@ -925,9 +1014,16 @@ BOOL PulseEvent(HANDLE h)
+ {
+     w32_object *o = obj_from_handle(h);
+     if (!o || o->kind != K_EVENT) return FALSE;
++    /* Win32: release the threads already waiting (all of them for a
++     * manual-reset event, one for auto-reset) and leave the event reset. The
++     * old version set and cleared the flag under the lock, so the woken
++     * waiters saw it cleared and slept on: a pulse released nobody. */
+     pthread_mutex_lock(&o->lock);
+-    o->signaled = 1;
+-    pthread_cond_broadcast(&o->cond);
++    if (o->waiters > 0) {
++        o->pulse_gen++;
++        o->pulse_avail = o->manual_reset ? o->waiters : 1;
++        pthread_cond_broadcast(&o->cond);
++    }
+     o->signaled = 0;
+     pthread_mutex_unlock(&o->lock);
+     return TRUE;
+@@ -1091,8 +1187,14 @@ HANDLE CreateThread(LPSECURITY_ATTRIBUTES sa, SIZE_T stackSize,
+ 
+     pthread_attr_t attr;
+     pthread_attr_init(&attr);
+-    if (stackSize)
+-        pthread_attr_setstacksize(&attr, stackSize < 65536 ? 65536 : stackSize);
++    /* Guest call chains are native call chains, so guest threads need deep
++     * stacks. Win32 reserves at least 1 MB (the size passed is a commit);
++     * the pthread default is only 512 KB on macOS. 8 MB everywhere, as the
++     * Linux default: address space, not memory, until it is touched. */
++    {
++        SIZE_T want = stackSize > (8u << 20) ? stackSize : (SIZE_T)(8u << 20);
++        pthread_attr_setstacksize(&attr, want);
++    }
+ 
+     if (pthread_create(&o->thread, &attr, thread_trampoline, o) != 0) {
+         pthread_attr_destroy(&attr);
+@@ -1125,6 +1227,7 @@ VOID ExitThread(DWORD exitCode)
+ 
+ BOOL GetExitCodeThread(HANDLE h, LPDWORD exitCode)
+ {
++    if (h == PSEUDO_CURRENT_THREAD) h = GetCurrentThread();   /* NtCurrentThread() (PR #33) */
+     w32_object *o = obj_from_handle(h);
+     if (!o || o->kind != K_THREAD || !exitCode) return FALSE;
+     pthread_mutex_lock(&o->lock);
+@@ -1135,6 +1238,7 @@ BOOL GetExitCodeThread(HANDLE h, LPDWORD exitCode)
+ 
+ DWORD ResumeThread(HANDLE h)
+ {
++    if (h == PSEUDO_CURRENT_THREAD) h = GetCurrentThread();   /* NtCurrentThread() (PR #33) */
+     w32_object *o = obj_from_handle(h);
+     if (!o || o->kind != K_THREAD) return (DWORD)-1;
+     pthread_mutex_lock(&o->lock);
+@@ -1185,7 +1289,19 @@ BOOL SetThreadPriority(HANDLE h, int priority)
+ {
+     w32_object *o = (h == PSEUDO_CURRENT_THREAD) ? t_self_obj : obj_from_handle(h);
+     if (o && o->kind == K_THREAD) o->priority = priority;
+-    return TRUE;   /* real RT priorities need privileges; tracked only */
++#if defined(__APPLE__)
++    /* Real priorities need privileges; macOS's QoS classes do not, but only
++     * apply to the calling thread. The audio clock, the tick thread and
++     * guest threads raising themselves get the interactive class. */
++    if (h == PSEUDO_CURRENT_THREAD || (o && o == t_self_obj)) {
++        qos_class_t q = priority >= THREAD_PRIORITY_HIGHEST ? QOS_CLASS_USER_INTERACTIVE
++                      : priority > THREAD_PRIORITY_NORMAL  ? QOS_CLASS_USER_INITIATED
++                      : priority < THREAD_PRIORITY_NORMAL  ? QOS_CLASS_UTILITY
++                      : QOS_CLASS_DEFAULT;
++        pthread_set_qos_class_self_np(q, 0);
++    }
++#endif
++    return TRUE;   /* elsewhere tracked only */
+ }
+ 
+ int GetThreadPriority(HANDLE h)
+@@ -1404,7 +1520,7 @@ BOOL SetWaitableTimer(HANDLE h, const LARGE_INTEGER *dueTime, LONG period,
+      * each expiry (wait_single); a periodic manual-reset timer stays
+      * signalled after the first expiry, which is the same to a waiter. */
+     if (dueTime->QuadPart <= 0) {
+-        clock_gettime(CLOCK_REALTIME, &o->waitable_due_time);
++        clock_gettime(CLOCK_MONOTONIC, &o->waitable_due_time);
+         LONGLONG ns = -dueTime->QuadPart * 100LL;
+         o->waitable_due_time.tv_sec  += (time_t)(ns / 1000000000LL);
+         o->waitable_due_time.tv_nsec += (long)(ns % 1000000000LL);
+@@ -1414,9 +1530,18 @@ BOOL SetWaitableTimer(HANDLE h, const LARGE_INTEGER *dueTime, LONG period,
+         }
+     } else {
+         /* FILETIME epoch is 1601-01-01; Unix is 1970-01-01. */
++        /* An absolute (wall-clock) due time, kept as the equivalent point on
++         * the monotonic clock all waits use. */
+         LONGLONG unix100ns = dueTime->QuadPart - 116444736000000000LL;
+-        o->waitable_due_time.tv_sec  = (time_t)(unix100ns / 10000000LL);
+-        o->waitable_due_time.tv_nsec = (long)((unix100ns % 10000000LL) * 100LL);
++        struct timespec rt, mt;
++        clock_gettime(CLOCK_REALTIME, &rt);
++        clock_gettime(CLOCK_MONOTONIC, &mt);
++        LONGLONG delta_ns = unix100ns * 100LL
++                          - ((LONGLONG)rt.tv_sec * 1000000000LL + rt.tv_nsec);
++        LONGLONG mono_ns = (LONGLONG)mt.tv_sec * 1000000000LL + mt.tv_nsec + delta_ns;
++        if (mono_ns < 0) mono_ns = 0;
++        o->waitable_due_time.tv_sec  = (time_t)(mono_ns / 1000000000LL);
++        o->waitable_due_time.tv_nsec = (long)(mono_ns % 1000000000LL);
+     }
+     o->waitable_period_ms = period > 0 ? period : 0;
+     o->waitable_armed = 1;
+@@ -1688,7 +1813,23 @@ VOID OutputDebugStringA(LPCSTR str)
      if (str) fputs(str, stderr);
  }
  
@@ -17559,7 +18117,7 @@ index deeb2c2..d899dd2 100644
  
  BOOL IsDebuggerPresent(void)
  {
-@@ -1873,7 +1891,11 @@ DWORD XInputGetState(DWORD idx, XINPUT_STATE *state)
+@@ -1873,7 +2014,11 @@ DWORD XInputGetState(DWORD idx, XINPUT_STATE *state)
  BOOL TerminateProcess(HANDLE process, UINT exitCode)
  {
      (void)process;
@@ -17571,7 +18129,7 @@ index deeb2c2..d899dd2 100644
  }
  
  VOID OutputDebugStringW(LPCWSTR str)
-@@ -2236,6 +2258,18 @@ BOOL GlobalMemoryStatusEx(LPMEMORYSTATUSEX b)
+@@ -2236,6 +2381,18 @@ BOOL GlobalMemoryStatusEx(LPMEMORYSTATUSEX b)
      b->ullAvailPhys     = avail;
      b->ullTotalPageFile = b->ullTotalPhys + (ULONGLONG)swap.xsu_total;
      b->ullAvailPageFile = b->ullAvailPhys + (ULONGLONG)swap.xsu_avail;
@@ -17591,7 +18149,7 @@ index deeb2c2..d899dd2 100644
      struct sysinfo si;
      if (sysinfo(&si) != 0) return FALSE;
 diff --git a/src/platform/win32_compat.h b/src/platform/win32_compat.h
-index 2b7859c..06c5563 100644
+index 2b7859c..7cab8b7 100644
 --- a/src/platform/win32_compat.h
 +++ b/src/platform/win32_compat.h
 @@ -187,6 +187,7 @@ DWORD_PTR SetThreadAffinityMask(HANDLE h, DWORD_PTR mask);
@@ -17615,10 +18173,23 @@ index 2b7859c..06c5563 100644
   * Note: GCC needs correct struct. This is from nxdk
   * */
 -#ifdef __linux__
-+#if defined(__linux__) || defined(__EMSCRIPTEN__)
++#if defined(__linux__) || defined(__APPLE__) || defined(__EMSCRIPTEN__)
  typedef struct _EXCEPTION_POINTERS
  {
      PEXCEPTION_RECORD ExceptionRecord;
+diff --git a/src/platform/xbox_winnt.h b/src/platform/xbox_winnt.h
+index d4c2fc2..1defdce 100644
+--- a/src/platform/xbox_winnt.h
++++ b/src/platform/xbox_winnt.h
+@@ -156,7 +156,7 @@ typedef void              *HWND, *HDC, *HBITMAP, *HICON, *HMENU, *HCURSOR;
+ /* PCONTEXT: Windows VEH register state. On Linux the equivalent is
+  * ucontext_t*; we leave it opaque here since Linux callers don't use it. */
+  
+-#ifdef __linux__
++#if defined(__linux__) || defined(__APPLE__)
+ /* On gcc these data structures are necessary  even if anyone is going to be used*/
+ typedef union Register{
+ 	uint32_t X; // all register
 diff --git a/src/usb/ohci.c b/src/usb/ohci.c
 index 94c6b17..459c46c 100644
 --- a/src/usb/ohci.c
@@ -17896,10 +18467,10 @@ index 3fafbe7..789b0e4 100644
      # (fb_present_sdl.c), which then also pumps the events the game
 diff --git a/src/video/fb_gamma.c b/src/video/fb_gamma.c
 new file mode 100644
-index 0000000..165eab0
+index 0000000..10dc7ab
 --- /dev/null
 +++ b/src/video/fb_gamma.c
-@@ -0,0 +1,76 @@
+@@ -0,0 +1,91 @@
 +/* The display's gamma ramp.
 + *
 + * Xbox D3D (SetGammaRamp; SSX 3's sub_00239B76) loads 256 R, G and B entries
@@ -17957,6 +18528,21 @@ index 0000000..165eab0
 +        uint32_t c = px[i];
 +        px[i] = (c & 0xFF000000u) | ((uint32_t)s_lut[0][(c >> 16) & 0xFF] << 16)
 +              | ((uint32_t)s_lut[1][(c >> 8) & 0xFF] << 8) | s_lut[2][c & 0xFF];
++    }
++}
++
++/* Copy with the ramp applied (one pass instead of memcpy + ApplyGamma). */
++void xbox_FramebufferGammaCopy(uint32_t *dst, const uint32_t *src, size_t n)
++{
++    size_t i;
++    if (!s_lut_on) {
++        memcpy(dst, src, n * 4);
++        return;
++    }
++    for (i = 0; i < n; i++) {
++        uint32_t c = src[i];
++        dst[i] = (c & 0xFF000000u) | ((uint32_t)s_lut[0][(c >> 16) & 0xFF] << 16)
++               | ((uint32_t)s_lut[1][(c >> 8) & 0xFF] << 8) | s_lut[2][c & 0xFF];
 +    }
 +}
 +
@@ -18890,10 +19476,10 @@ index cee70c0..ad95ed2 100644
  
      gpu_present_shutdown();
 diff --git a/src/video/fb_present_sdl.c b/src/video/fb_present_sdl.c
-index b9b8c3e..d30cb4c 100644
+index b9b8c3e..f3dadf1 100644
 --- a/src/video/fb_present_sdl.c
 +++ b/src/video/fb_present_sdl.c
-@@ -1,466 +1,533 @@
+@@ -1,466 +1,782 @@
  /**
 - * Show the guest framebuffer in a window: the POSIX half of fb_present.c.
 - *
@@ -18961,9 +19547,18 @@ index b9b8c3e..d30cb4c 100644
  
 -#define FB_W 640u
 -#define FB_H 480u
--
++static volatile int  s_fb_running;
++static uint32_t      s_fb_va, s_fb_pitch, s_fb_width = 640, s_fb_height = 480;
++static uint32_t     *s_rgb;
++static uint32_t     *s_present[2];
++static volatile int  s_present_idx = -1;
++static char          s_title[48] = "Xbox Recomp";
++static volatile int  s_flips, s_frame_draws;
+ 
 -/* ── Handoff: three slots, one each for writer, reader and the ready frame ── */
--
++/* The window's client area in pixels (see fb_present.c). */
++static volatile int s_client_w, s_client_h;
+ 
 -struct fb_slot {
 -    uint8_t *px;
 -    size_t   cap;
@@ -18983,20 +19578,11 @@ index b9b8c3e..d30cb4c 100644
 -static volatile int    s_wake_pending;
 -static volatile int    s_in_present;         /* executor inside Present */
 -static volatile uint32_t s_fb_va, s_fb_pitch; /* AvSetDisplayMode surface */
-+static volatile int  s_fb_running;
-+static uint32_t      s_fb_va, s_fb_pitch, s_fb_width = 640, s_fb_height = 480;
-+static uint32_t     *s_rgb;
-+static uint32_t     *s_present[2];
-+static volatile int  s_present_idx = -1;
-+static char          s_title[48] = "Xbox Recomp";
-+static volatile int  s_flips, s_frame_draws;
- 
+-
 -/* Counted at the flip, read once a second for the title bar. */
 -static uint64_t s_flips;
 -static uint32_t s_frame_draws;
-+/* The window's client area in pixels (see fb_present.c). */
-+static volatile int s_client_w, s_client_h;
- 
+-
 -static uint64_t now_ms(void)
 +int xbox_FramebufferClientSize(int *w, int *h)
  {
@@ -19024,8 +19610,34 @@ index b9b8c3e..d30cb4c 100644
 -/* ponytail: the SDL window shows the surface unscaled; 2x2 anti-aliased
 - * surfaces (#162) come through at twice the height until it honours this. */
 -void xbox_FramebufferWindowSetAA(uint32_t sy) { (void)sy; }
+-
+-/* The window is opened by xbox_HostWindowMain, on the main thread. */
+-void xbox_FramebufferWindowStart(void) {}
+-
+-/* The back slot is filled: make it the ready one. An unshown ready frame is
+- * overwritten (dropped), never waited for. */
+-static void publish(uint32_t bpp)
 +static void fb_convert_row(const uint8_t *row, uint32_t *dst, uint32_t bpp)
-+{
+ {
+-    s_slot[s_back].bpp = bpp;          /* only this thread touches s_back */
+-    pthread_mutex_lock(&s_lock);
+-    {
+-        int t = s_ready;
+-        s_ready = s_back;
+-        s_back = t;
+-        s_ready_seq++;
+-    }
+-    pthread_mutex_unlock(&s_lock);
+-
+-    /* Wake the main loop, once per batch of frames it has not looked at. */
+-    if (!__atomic_exchange_n(&s_wake_pending, 1, __ATOMIC_ACQ_REL)) {
+-        SDL_Event ev;
+-        memset(&ev, 0, sizeof ev);
+-        ev.type = s_frame_event;
+-        /* Not queued (full, or filtered): clear the latch, or no frame
+-         * would wake the loop again before its timeout. */
+-        if (SDL_PushEvent(&ev) <= 0)
+-            __atomic_store_n(&s_wake_pending, 0, __ATOMIC_RELEASE);
 +    uint32_t x;
 +
 +    if (bpp == 4) {
@@ -19041,144 +19653,131 @@ index b9b8c3e..d30cb4c 100644
 +        }
 +    } else {
 +        memset(dst, 0, (size_t)s_fb_width * 4);
-+    }
-+}
-+
-+/* A GPU backend's own full-resolution frame (Vulkan, RECOMP_RES): shown
-+ * instead of the guest surface while it keeps coming. */
-+static pthread_mutex_t s_hi_lock = PTHREAD_MUTEX_INITIALIZER;
-+static uint32_t *s_hi;
-+static uint32_t  s_hi_w, s_hi_h;
-+static int       s_hi_new;
-+static double    s_hi_at;
- 
--/* The window is opened by xbox_HostWindowMain, on the main thread. */
--void xbox_FramebufferWindowStart(void) {}
-+static double now_ms(void);
- 
--/* The back slot is filled: make it the ready one. An unshown ready frame is
-- * overwritten (dropped), never waited for. */
--static void publish(uint32_t bpp)
-+void xbox_FramebufferPublishImage(const uint32_t *px, uint32_t w, uint32_t h)
- {
--    s_slot[s_back].bpp = bpp;          /* only this thread touches s_back */
--    pthread_mutex_lock(&s_lock);
--    {
--        int t = s_ready;
--        s_ready = s_back;
--        s_back = t;
--        s_ready_seq++;
-+    if (!px || !w || !h)
-+        return;
-+    pthread_mutex_lock(&s_hi_lock);
-+    if (w != s_hi_w || h != s_hi_h) {
-+        free(s_hi);
-+        s_hi = (uint32_t *)malloc((size_t)w * h * 4);
-+        s_hi_w = s_hi ? w : 0;
-+        s_hi_h = s_hi ? h : 0;
      }
--    pthread_mutex_unlock(&s_lock);
--
--    /* Wake the main loop, once per batch of frames it has not looked at. */
--    if (!__atomic_exchange_n(&s_wake_pending, 1, __ATOMIC_ACQ_REL)) {
--        SDL_Event ev;
--        memset(&ev, 0, sizeof ev);
--        ev.type = s_frame_event;
--        /* Not queued (full, or filtered): clear the latch, or no frame
--         * would wake the loop again before its timeout. */
--        if (SDL_PushEvent(&ev) <= 0)
--            __atomic_store_n(&s_wake_pending, 0, __ATOMIC_RELEASE);
-+    if (s_hi) {
-+        memcpy(s_hi, px, (size_t)w * h * 4);
-+        s_hi_new = 1;
-+        s_hi_at = now_ms();
-     }
-+    pthread_mutex_unlock(&s_hi_lock);
  }
  
 -static void present_copy(uint32_t fb_va, uint32_t pitch)
-+/* Called by the pushbuffer executor when the title flips. */
++/* A GPU backend's own full-resolution frame (Vulkan, RECOMP_RES): shown
++ * instead of the guest surface while it keeps coming.
++ *
++ * Triple buffer, as fb_present.c: the publisher (the renderer's flip thread)
++ * fills the back buffer -- applying the gamma ramp while it copies -- and
++ * swaps it with the middle one; the window loop swaps the middle one to the
++ * front when it is new and only uploads it. The window thread used to copy
++ * the whole frame under the lock the flip thread needs and run the gamma ramp
++ * over every pixel itself: at 2880x2160 that was most of a frame's time on
++ * the macOS main thread, and frames reached the screen unevenly. */
++static pthread_mutex_t s_hi_lock = PTHREAD_MUTEX_INITIALIZER;
++static uint32_t *s_hb[3];          /* back / middle / front by s_hb_role */
++static int       s_hb_back = 0, s_hb_mid = 1, s_hb_front = 2;
++static uint32_t  s_hi_w, s_hi_h;   /* size of the current s_hb set */
++static uint32_t *s_hb_old[3];      /* the previous set, freed at the next resize */
++static int       s_hi_new;
++static double    s_hi_at;
++static volatile int s_flip_gap_max_us;
 +
-+void xbox_FramebufferWindowPresent(uint32_t fb_va, uint32_t pitch)
++static double now_ms(void);
++void xbox_FramebufferGammaCopy(uint32_t *dst, const uint32_t *src, size_t n);   /* fb_gamma.c */
++
++void xbox_FramebufferPublishImage(const uint32_t *px, uint32_t w, uint32_t h)
  {
 -    struct fb_slot *s = &s_slot[s_back];
-     const uint8_t *src;
+-    const uint8_t *src;
 -    uint32_t bpp = pitch / FB_W, y;
 -    size_t need;
-+    int next;
-+    uint32_t bpp, y;
++    uint32_t *dst;
++    int i;
  
 -    if (bpp != 2 && bpp != 4)
-+    if (!s_fb_running || !fb_va || !pitch)
++    if (!px || !w || !h)
          return;
 -    need = (size_t)FB_W * FB_H * bpp;
 -    if (s->cap < need) {
 -        uint8_t *n = (uint8_t *)realloc(s->px, need);
 -        if (!n)
-+    if (getenv("RECOMP_FB_VA"))
-+        return;
-+    next = (s_present_idx == 0) ? 1 : 0;
-+    if (!s_present[next]) {
-+        s_present[next] = (uint32_t *)calloc((size_t)s_fb_width * s_fb_height, 4);
-+        if (!s_present[next])
++    pthread_mutex_lock(&s_hi_lock);
++    if (w != s_hi_w || h != s_hi_h || !s_hb[0]) {
++        /* The window thread may still be uploading from the old front
++         * buffer: keep that set until the next resize. */
++        for (i = 0; i < 3; i++) {
++            free(s_hb_old[i]);
++            s_hb_old[i] = s_hb[i];
++            s_hb[i] = (uint32_t *)malloc((size_t)w * h * 4);
++        }
++        if (!s_hb[0] || !s_hb[1] || !s_hb[2]) {
++            for (i = 0; i < 3; i++) { free(s_hb[i]); s_hb[i] = NULL; }
++            s_hi_w = s_hi_h = 0;
++            pthread_mutex_unlock(&s_hi_lock);
              return;
 -        s->px = n;
 -        s->cap = need;
++        }
++        s_hi_w = w; s_hi_h = h;
++        s_hi_new = 0;
      }
-+    bpp = pitch / s_fb_width;
-     src = (const uint8_t *)((uintptr_t)fb_va + xbox_GetMemoryOffset());
+-    src = (const uint8_t *)((uintptr_t)fb_va + xbox_GetMemoryOffset());
 -    for (y = 0; y < FB_H; y++)
 -        memcpy(s->px + (size_t)y * FB_W * bpp, src + (size_t)y * pitch,
 -               (size_t)FB_W * bpp);
 -    publish(bpp);
++    dst = s_hb[s_hb_back];
++    pthread_mutex_unlock(&s_hi_lock);
++
++    xbox_FramebufferGammaCopy(dst, px, (size_t)w * h);   /* back buffer: ours alone */
++
++    pthread_mutex_lock(&s_hi_lock);
++    if (s_hb[s_hb_back] == dst) {      /* not resized meanwhile */
++        int t = s_hb_back; s_hb_back = s_hb_mid; s_hb_mid = t;
++        s_hi_new = 1;
++        s_hi_at = now_ms();
++    }
++    pthread_mutex_unlock(&s_hi_lock);
+ }
+ 
+ /* Called by the pushbuffer executor when the title flips. */
++
+ void xbox_FramebufferWindowPresent(uint32_t fb_va, uint32_t pitch)
+ {
+-    /* Dekker-style handshake with the close path: each side stores its own
+-     * flag and then loads the other's, all seq_cst, so either the window sees
+-     * this present in flight or this present sees the window closing. */
+-    if (!__atomic_load_n(&s_running, __ATOMIC_SEQ_CST) || !fb_va || !pitch)
++    const uint8_t *src;
++    int next;
++    uint32_t bpp, y;
++
++    if (!s_fb_running || !fb_va || !pitch)
++        return;
++    if (getenv("RECOMP_FB_VA"))
+         return;
+-    __atomic_add_fetch(&s_in_present, 1, __ATOMIC_SEQ_CST);
+-    if (__atomic_load_n(&s_running, __ATOMIC_SEQ_CST))
+-        present_copy(fb_va, pitch);
+-    __atomic_sub_fetch(&s_in_present, 1, __ATOMIC_SEQ_CST);
++    next = (s_present_idx == 0) ? 1 : 0;
++    if (!s_present[next]) {
++        s_present[next] = (uint32_t *)calloc((size_t)s_fb_width * s_fb_height, 4);
++        if (!s_present[next])
++            return;
++    }
++    bpp = pitch / s_fb_width;
++    src = (const uint8_t *)((uintptr_t)fb_va + xbox_GetMemoryOffset());
 +    for (y = 0; y < s_fb_height; y++)
 +        fb_convert_row(src + (size_t)y * pitch,
 +                       s_present[next] + (size_t)y * s_fb_width, bpp);
 +    __atomic_store_n(&s_present_idx, next, __ATOMIC_RELEASE);
  }
  
--/* Called by the pushbuffer executor when the title flips. */
--void xbox_FramebufferWindowPresent(uint32_t fb_va, uint32_t pitch)
-+void xbox_FramebufferWindowSetTitle(const uint16_t *name, int max_chars)
- {
--    /* Dekker-style handshake with the close path: each side stores its own
--     * flag and then loads the other's, all seq_cst, so either the window sees
--     * this present in flight or this present sees the window closing. */
--    if (!__atomic_load_n(&s_running, __ATOMIC_SEQ_CST) || !fb_va || !pitch)
--        return;
--    __atomic_add_fetch(&s_in_present, 1, __ATOMIC_SEQ_CST);
--    if (__atomic_load_n(&s_running, __ATOMIC_SEQ_CST))
--        present_copy(fb_va, pitch);
--    __atomic_sub_fetch(&s_in_present, 1, __ATOMIC_SEQ_CST);
-+    int i;
-+
-+    for (i = 0; i < max_chars && i < 47 && name[i]; i++)
-+        s_title[i] = (char)name[i];
-+    if (i)
-+        s_title[i] = 0;
- }
- 
 -/* Title bar: "<XBE title> | FPS: n | draws: n", as the GDI window shows it.
 - * Written by the loader and the flip, read once a second by the main
 - * thread; a torn read shows one stale value for a second. */
 -static char s_title[128] = "Xbox Recomp";
-+static double now_ms(void)
-+{
-+    struct timespec ts;
- 
--void xbox_FramebufferWindowSetTitle(const uint16_t *name, int max_chars)
-+    clock_gettime(CLOCK_MONOTONIC, &ts);
-+    return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
-+}
-+
-+static int cmp_double(const void *a, const void *b)
+-
+ void xbox_FramebufferWindowSetTitle(const uint16_t *name, int max_chars)
  {
 -    char buf[sizeof s_title];
 -    size_t o = 0;
--    int i;
-+    double x = *(const double *)a, y = *(const double *)b;
-+    return x < y ? -1 : x > y;
-+}
+     int i;
  
 -    /* UTF-16 (the certificate's title) to UTF-8 for SDL. BMP only: a lone
 -     * surrogate becomes '?'. */
@@ -19198,7 +19797,26 @@ index b9b8c3e..d30cb4c 100644
 -            buf[o++] = (char)(0xE0 | (c >> 12));
 -            buf[o++] = (char)(0x80 | ((c >> 6) & 0x3F));
 -            buf[o++] = (char)(0x80 | (c & 0x3F));
--        }
++    for (i = 0; i < max_chars && i < 47 && name[i]; i++)
++        s_title[i] = (char)name[i];
++    if (i)
++        s_title[i] = 0;
++}
++
++static double now_ms(void)
++{
++    struct timespec ts;
++
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
++}
++
++static int cmp_double(const void *a, const void *b)
++{
++    double x = *(const double *)a, y = *(const double *)b;
++    return x < y ? -1 : x > y;
++}
++
 +/* RECOMP_FRAME_STATS=1: [FRAMES] line once a second, as on Windows. */
 +void xbox_FramebufferWindowFrameStats(uint32_t draws)
 +{
@@ -19209,13 +19827,24 @@ index b9b8c3e..d30cb4c 100644
 +
 +    __atomic_fetch_add(&s_flips, 1, __ATOMIC_RELAXED);
 +    s_frame_draws = (int)draws;
-+    if (on < 0) {
-+        const char *e = getenv("RECOMP_FRAME_STATS");
-+        on = e && *e && *e != '0';
++    {
++        /* The longest gap between two flips, for the FPS overlay's MAX. */
++        static double prev;
++        double tn = now_ms();
++        if (prev) {
++            int gap = (int)((tn - prev) * 1000.0);
++            if (gap > __atomic_load_n(&s_flip_gap_max_us, __ATOMIC_RELAXED))
++                __atomic_store_n(&s_flip_gap_max_us, gap, __ATOMIC_RELAXED);
+         }
++        prev = tn;
      }
 -    if (o) {
 -        buf[o] = 0;
 -        memcpy(s_title, buf, o + 1);
++    if (on < 0) {
++        const char *e = getenv("RECOMP_FRAME_STATS");
++        on = e && *e && *e != '0';
++    }
 +    if (!on)
 +        return;
 +    t = now_ms();
@@ -19400,17 +20029,17 @@ index b9b8c3e..d30cb4c 100644
 +    if (!n)
 +        return;
 +    xbox_FramebufferSnapshot(path);
- }
- 
--/* ── The window, on the process main thread ───────────────────────────── */
++}
++
 +void xbox_FramebufferSnapshot(const char *path)
 +{
 +    /* The image the window shows: a renderer's published frame (Vulkan, at
 +     * the internal resolution and in widescreen) when there is a current
 +     * one, else the guest framebuffer, which that renderer leaves unused. */
 +    pthread_mutex_lock(&s_hi_lock);
-+    if (s_hi && now_ms() - s_hi_at < 250.0) {
-+        write_bmp(path, s_hi, s_hi_w, s_hi_h);
++    if (s_hb[0] && s_hi_at && now_ms() - s_hi_at < 250.0) {
++        /* the latest complete frame, as shown (gamma applied) */
++        write_bmp(path, s_hb[s_hb_mid], s_hi_w, s_hi_h);
 +        pthread_mutex_unlock(&s_hi_lock);
 +        return;
 +    }
@@ -19418,8 +20047,9 @@ index b9b8c3e..d30cb4c 100644
 +    s_dump_quiet = 1;
 +    xbox_FramebufferDumpBmp(path);
 +    s_dump_quiet = 0;
-+}
-+
+ }
+ 
+-/* ── The window, on the process main thread ───────────────────────────── */
 +/* Borderless fullscreen (SDL_WINDOW_FULLSCREEN_DESKTOP): F11 or Alt+Enter in
 + * the window, RECOMP_FULLSCREEN=1 at start, xbox_FramebufferSetFullscreen
 + * from any thread (applied by the window thread). From SSX3-recomp PR #29. */
@@ -19439,6 +20069,111 @@ index b9b8c3e..d30cb4c 100644
  }
  
 -int xbox_HostWindowMain(int (*guest_main)(void))
++/* ---- FPS overlay (F3) and on-screen messages, as fb_present.c ---------- */
++static volatile int s_overlay = -1;
++static char s_overlay_text[48];
++static char s_osd_text[64];
++static volatile double s_osd_until;
++
++static int fps_overlay_on(void)
++{
++    if (s_overlay < 0) {
++        const char *e = getenv("RECOMP_FPS_OVERLAY");
++        s_overlay = e && *e && *e != '0';
++    }
++    return s_overlay > 0;
++}
++
++/* 5x7 glyphs, one byte per row, bit 4 = leftmost column. */
++static const unsigned char *glyph(char ch)
++{
++    static const unsigned char g_digits[10][7] = {
++        {0x0E,0x11,0x13,0x15,0x19,0x11,0x0E}, {0x04,0x0C,0x04,0x04,0x04,0x04,0x0E},
++        {0x0E,0x11,0x01,0x02,0x04,0x08,0x1F}, {0x1F,0x02,0x04,0x02,0x01,0x11,0x0E},
++        {0x02,0x06,0x0A,0x12,0x1F,0x02,0x02}, {0x1F,0x10,0x1E,0x01,0x01,0x11,0x0E},
++        {0x06,0x08,0x10,0x1E,0x11,0x11,0x0E}, {0x1F,0x01,0x02,0x04,0x08,0x08,0x08},
++        {0x0E,0x11,0x11,0x0E,0x11,0x11,0x0E}, {0x0E,0x11,0x11,0x0F,0x01,0x02,0x0C}};
++    static const struct { char c; unsigned char rows[7]; } g_letters[] = {
++        {'A', {0x0E,0x11,0x11,0x1F,0x11,0x11,0x11}}, {'B', {0x1E,0x11,0x11,0x1E,0x11,0x11,0x1E}},
++        {'C', {0x0E,0x11,0x10,0x10,0x10,0x11,0x0E}}, {'D', {0x1E,0x11,0x11,0x11,0x11,0x11,0x1E}},
++        {'E', {0x1F,0x10,0x10,0x1E,0x10,0x10,0x1F}}, {'F', {0x1F,0x10,0x10,0x1E,0x10,0x10,0x10}},
++        {'G', {0x0E,0x11,0x10,0x17,0x11,0x11,0x0F}}, {'H', {0x11,0x11,0x11,0x1F,0x11,0x11,0x11}},
++        {'I', {0x0E,0x04,0x04,0x04,0x04,0x04,0x0E}}, {'J', {0x07,0x02,0x02,0x02,0x02,0x12,0x0C}},
++        {'K', {0x11,0x12,0x14,0x18,0x14,0x12,0x11}}, {'L', {0x10,0x10,0x10,0x10,0x10,0x10,0x1F}},
++        {'M', {0x11,0x1B,0x15,0x15,0x11,0x11,0x11}}, {'N', {0x11,0x19,0x15,0x13,0x11,0x11,0x11}},
++        {'O', {0x0E,0x11,0x11,0x11,0x11,0x11,0x0E}}, {'P', {0x1E,0x11,0x11,0x1E,0x10,0x10,0x10}},
++        {'Q', {0x0E,0x11,0x11,0x11,0x15,0x12,0x0D}}, {'R', {0x1E,0x11,0x11,0x1E,0x14,0x12,0x11}},
++        {'S', {0x0F,0x10,0x10,0x0E,0x01,0x01,0x1E}}, {'T', {0x1F,0x04,0x04,0x04,0x04,0x04,0x04}},
++        {'U', {0x11,0x11,0x11,0x11,0x11,0x11,0x0E}}, {'V', {0x11,0x11,0x11,0x11,0x11,0x0A,0x04}},
++        {'W', {0x11,0x11,0x11,0x15,0x15,0x15,0x0A}}, {'X', {0x11,0x11,0x0A,0x04,0x0A,0x11,0x11}},
++        {'Y', {0x11,0x11,0x0A,0x04,0x04,0x04,0x04}}, {'Z', {0x1F,0x01,0x02,0x04,0x08,0x10,0x1F}},
++        {'.', {0x00,0x00,0x00,0x00,0x00,0x0C,0x0C}}, {':', {0x00,0x0C,0x0C,0x00,0x0C,0x0C,0x00}},
++        {'-', {0x00,0x00,0x00,0x1F,0x00,0x00,0x00}}, {'/', {0x01,0x01,0x02,0x04,0x08,0x10,0x10}},
++        {'(', {0x02,0x04,0x08,0x08,0x08,0x04,0x02}}, {')', {0x08,0x04,0x02,0x02,0x02,0x04,0x08}},
++        {'%', {0x18,0x19,0x02,0x04,0x08,0x13,0x03}}};
++    size_t i;
++    if (ch >= '0' && ch <= '9')
++        return g_digits[ch - '0'];
++    if (ch >= 'a' && ch <= 'z')
++        ch = (char)(ch - 'a' + 'A');
++    for (i = 0; i < sizeof g_letters / sizeof g_letters[0]; i++)
++        if (g_letters[i].c == ch)
++            return g_letters[i].rows;
++    return NULL;                        /* space */
++}
++
++/* One line of text in a darkened box at (x0, y0), sc pixels per font pixel. */
++static void overlay_line(uint32_t *px, uint32_t w, uint32_t h, const char *text, int x0, int y0, int sc)
++{
++    int len = (int)strlen(text), i, bw, bh, x, y;
++    if (!len)
++        return;
++    bw = (len * 6 + 2) * sc; bh = 10 * sc;
++    if (x0 + bw > (int)w) bw = (int)w - x0;
++    for (y = y0; y < y0 + bh && y < (int)h; y++)
++        for (x = x0; x < x0 + bw; x++) {
++            uint32_t p = px[(size_t)y * w + x];
++            px[(size_t)y * w + x] = (p & 0xFF000000u) | ((p >> 2) & 0x3F3F3F);
++        }
++    for (i = 0; i < len; i++) {
++        const unsigned char *g = glyph(text[i]);
++        int r, cx, gx = x0 + (i * 6 + 1) * sc, gy = y0 + sc + sc / 2;
++        if (!g)
++            continue;
++        for (r = 0; r < 7; r++)
++            for (cx = 0; cx < 5; cx++)
++                if (g[r] & (0x10 >> cx))
++                    for (y = gy + r * sc; y < gy + (r + 1) * sc && y < (int)h; y++)
++                        for (x = gx + cx * sc; x < gx + (cx + 1) * sc && x < (int)w; x++)
++                            px[(size_t)y * w + x] = 0xFFFFFFFFu;
++    }
++}
++
++/* Draws the overlay into a frame about to be uploaded. Returns 1 if it drew. */
++static int overlay_draw(uint32_t *px, uint32_t w, uint32_t h)
++{
++    char text[64];
++    int sc = (int)(h / 240u), y0, drew = 0;
++    if (!px || w < 64 || h < 32)
++        return 0;
++    if (sc < 2) sc = 2;
++    y0 = sc * 3;
++    if (fps_overlay_on()) {
++        memcpy(text, s_overlay_text, sizeof s_overlay_text);
++        text[sizeof s_overlay_text - 1] = 0;
++        overlay_line(px, w, h, text, sc * 3, y0, sc);
++        y0 += 11 * sc;
++        drew = 1;
++    }
++    if (now_ms() < s_osd_until) {
++        memcpy(text, s_osd_text, sizeof text);
++        text[sizeof text - 1] = 0;
++        overlay_line(px, w, h, text, sc * 3, y0, sc);
++        drew = 1;
++    }
++    return drew;
++}
++
 +static void *fb_thread(void *unused)
  {
      SDL_Window *win;
@@ -19469,9 +20204,9 @@ index b9b8c3e..d30cb4c 100644
 -                SDL_GetError());
 -        return guest_main();
 +    SDL_Texture *tex, *hi_tex = NULL;
-+    uint32_t *hi_rgb = NULL, hi_w = 0, hi_h = 0;
++    uint32_t hi_w = 0, hi_h = 0;
 +    double t0 = 0;
-+    int f0 = 0;
++    int f0 = 0, shown_new = 0;
 +
 +    (void)unused;
 +    if (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0) {
@@ -19497,10 +20232,58 @@ index b9b8c3e..d30cb4c 100644
 -            SDL_DestroyWindow(win);
 -        SDL_QuitSubSystem(FBWIN_SDL_SUBSYSTEMS);
 -        return guest_main();
-+    win = SDL_CreateWindow("Xbox Recomp - Framebuffer",
-+                           SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
-+                           (int)s_fb_width, (int)s_fb_height,
-+                           SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
+-    }
+-    SDL_RenderSetLogicalSize(ren, (int)FB_W, (int)FB_H);
+     {
+-        SDL_RendererInfo ri;
+-        if (SDL_GetRendererInfo(ren, &ri) == 0)
+-            fprintf(stderr, "  [FBWIN] framebuffer window open (%ux%u, SDL %s renderer,"
+-                    " vsync %s); guest runs on a pthread\n",
+-                    FB_W, FB_H, ri.name, vsync ? "on" : "off");
++        /* As fb_present.c: the frame times the internal resolution's scale
++         * (RECOMP_RES) in the renderer's frame shape (RECOMP_ASPECT), made
++         * smaller until it fits the display's usable area, centred. Sizes
++         * here are in points; HiDPI gives the full pixel resolution on a
++         * Retina display (the window used to open at 640x480 points and be
++         * scaled up by the compositor -- blurry). */
++        const char *res = getenv("RECOMP_RES"), *asp = getenv("RECOMP_ASPECT");
++        double rv = res ? atof(res) : 0, aspect = 4.0 / 3.0, scale = 2.0, pts;
++        float ddpi = 0, hdpi = 0, vdpi = 0;
++        SDL_Rect usable = {0, 0, 1280, 800};
++        int ww, wh;
++        if (asp && atof(asp) > 4.0 / 3.0 + 0.01)
++            aspect = atof(asp);
++        if (rv >= 240) scale = rv / 480.0;
++        else if (rv >= 1.0 && rv <= 8.0) scale = rv;
++        SDL_GetDisplayUsableBounds(0, &usable);
++        /* Points per pixel: about 2 on a Retina display. */
++        pts = 1.0;
++#if defined(__APPLE__)
++        if (SDL_GetDisplayDPI(0, &ddpi, &hdpi, &vdpi) == 0 && hdpi > 150.0f)
++            pts = 0.5;
++#else
++        (void)ddpi; (void)hdpi; (void)vdpi;
++#endif
++        for (;; scale -= 0.25) {
++            double s = scale > 1.0 ? scale : 1.0;
++            wh = (int)(s_fb_height * s * pts + 0.5);
++            ww = (int)(wh * aspect + 0.5);
++            if (scale <= 1.0 || (ww <= usable.w * 95 / 100 && wh <= usable.h * 95 / 100))
++                break;
++        }
++        win = SDL_CreateWindow("Xbox Recomp - Framebuffer",
++                               usable.x + (usable.w - ww) / 2, usable.y + (usable.h - wh) / 2,
++                               ww, wh,
++                               SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+     }
+-
+-    s_guest_done_event = SDL_RegisterEvents(2);
+-    if (s_guest_done_event == (Uint32)-1) {
+-        fprintf(stderr, "  [FBWIN] SDL_RegisterEvents failed; running headless\n");
+-        SDL_DestroyRenderer(ren);
+-        SDL_DestroyWindow(win);
+-        SDL_QuitSubSystem(FBWIN_SDL_SUBSYSTEMS);
+-        return guest_main();
 +    ren = win ? SDL_CreateRenderer(win, -1, SDL_RENDERER_PRESENTVSYNC) : NULL;
 +    tex = ren ? SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888,
 +                                  SDL_TEXTUREACCESS_STREAMING,
@@ -19510,30 +20293,6 @@ index b9b8c3e..d30cb4c 100644
 +        s_fb_running = 0;
 +        return NULL;
      }
--    SDL_RenderSetLogicalSize(ren, (int)FB_W, (int)FB_H);
-+    SDL_RenderSetLogicalSize(ren, (int)s_fb_width, (int)s_fb_height);
-+    s_rgb = (uint32_t *)calloc((size_t)s_fb_width * s_fb_height, 4);
-+    fprintf(stderr, "  [FBWIN] framebuffer window open (%ux%u)\n",
-+            s_fb_width, s_fb_height);
-     {
--        SDL_RendererInfo ri;
--        if (SDL_GetRendererInfo(ren, &ri) == 0)
--            fprintf(stderr, "  [FBWIN] framebuffer window open (%ux%u, SDL %s renderer,"
--                    " vsync %s); guest runs on a pthread\n",
--                    FB_W, FB_H, ri.name, vsync ? "on" : "off");
-+        const char *fs = getenv("RECOMP_FULLSCREEN");
-+        if (fs && *fs && *fs != '0')
-+            fb_set_fullscreen(win, 1);
-     }
- 
--    s_guest_done_event = SDL_RegisterEvents(2);
--    if (s_guest_done_event == (Uint32)-1) {
--        fprintf(stderr, "  [FBWIN] SDL_RegisterEvents failed; running headless\n");
--        SDL_DestroyRenderer(ren);
--        SDL_DestroyWindow(win);
--        SDL_QuitSubSystem(FBWIN_SDL_SUBSYSTEMS);
--        return guest_main();
--    }
 -    s_frame_event = s_guest_done_event + 1;
 -    s_guest_main = guest_main;
 -    /* This thread pumps SDL events from here on, which also updates the
@@ -19549,10 +20308,20 @@ index b9b8c3e..d30cb4c 100644
 -        SDL_DestroyWindow(win);
 -        SDL_QuitSubSystem(FBWIN_SDL_SUBSYSTEMS);
 -        return guest_main();
--    }
-+    while (s_fb_running) {
-+        SDL_Event e;
-+        int idx;
++    SDL_RenderSetLogicalSize(ren, (int)s_fb_width, (int)s_fb_height);
++    s_rgb = (uint32_t *)calloc((size_t)s_fb_width * s_fb_height, 4);
++    {
++        int ww, wh, pw, ph;
++        SDL_GetWindowSize(win, &ww, &wh);
++        SDL_GetRendererOutputSize(ren, &pw, &ph);
++        fprintf(stderr, "  [FBWIN] framebuffer window open (%dx%d points, %dx%d pixels)\n",
++                ww, wh, pw, ph);
++    }
++    {
++        const char *fs = getenv("RECOMP_FULLSCREEN");
++        if (fs && *fs && *fs != '0')
++            fb_set_fullscreen(win, 1);
+     }
  
 -    while (!quit && !guest_done) {
 -        SDL_Event ev;
@@ -19579,24 +20348,32 @@ index b9b8c3e..d30cb4c 100644
 -                             || ev.window.event == SDL_WINDOWEVENT_SIZE_CHANGED))
 -                    dirty = 1;
 -            } while (SDL_PollEvent(&ev));
-+        if (s_fs_request >= 0) {
-+            int want = s_fs_request;
-+            s_fs_request = -1;
-+            if (want != s_fullscreen)
-+                fb_set_fullscreen(win, want);
-         }
--
+-        }
++    while (s_fb_running) {
++        SDL_Event e;
++        int idx;
+ 
 -        pthread_mutex_lock(&s_lock);
 -        seq = s_ready_seq;
 -        if (seq != shown_seq) {
 -            int t = s_front;
 -            s_front = s_ready;
 -            s_ready = t;
++        if (s_fs_request >= 0) {
++            int want = s_fs_request;
++            s_fs_request = -1;
++            if (want != s_fullscreen)
++                fb_set_fullscreen(win, want);
++        }
 +        while (SDL_PollEvent(&e)) {
 +            if (e.type == SDL_QUIT) {
-+                /* Window close, and SDL turns SIGINT/SIGTERM into this too.
-+                 * Closing only the window left the game running and the
-+                 * next flip reopened it. */
++                /* Window close, Cmd+Q, and SDL turns SIGINT/SIGTERM into this
++                 * too. Closing only the window left the game running and the
++                 * next flip reopened it. Like fb_present.c, let the title's
++                 * exit hook end the session first (log pump drained, session
++                 * summary written). */
++                extern void xbox_BeforeExit(void);
++                xbox_BeforeExit();
 +                fflush(NULL);
 +                _exit(0);
 +            }
@@ -19604,8 +20381,14 @@ index b9b8c3e..d30cb4c 100644
 +            if (e.type == SDL_KEYDOWN && !e.key.repeat
 +                && (e.key.keysym.sym == SDLK_F11
 +                    || ((e.key.keysym.mod & KMOD_ALT) && (e.key.keysym.sym == SDLK_RETURN
-+                                                          || e.key.keysym.sym == SDLK_KP_ENTER)))) {
-+                fb_set_fullscreen(win, !s_fullscreen);
++                                                          || e.key.keysym.sym == SDLK_KP_ENTER))
++                    || (e.key.keysym.sym == SDLK_f && (e.key.keysym.mod & KMOD_GUI)
++                                                   && (e.key.keysym.mod & KMOD_CTRL)))) {
++                fb_set_fullscreen(win, !s_fullscreen);   /* not a key for the game */
++                continue;
++            }
++            if (e.type == SDL_KEYDOWN && !e.key.repeat && e.key.keysym.sym == SDLK_F3) {
++                s_overlay = !fps_overlay_on();
 +                continue;
 +            }
 +            if (e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) {
@@ -19660,31 +20443,35 @@ index b9b8c3e..d30cb4c 100644
 -                                        (int)FB_W, (int)FB_H);
 -                tex_bpp = bpp;
 +        pthread_mutex_lock(&s_hi_lock);
-+        if (s_hi && now_ms() - s_hi_at < 250.0) {
-+            int fresh = s_hi_new;
++        if (s_hb[0] && s_hi_at && now_ms() - s_hi_at < 250.0) {
++            int fresh = 0;
++            uint32_t *front;
++            if (s_hi_new) {             /* take the newest complete frame */
++                int t = s_hb_front; s_hb_front = s_hb_mid; s_hb_mid = t;
++                s_hi_new = 0;
++                fresh = 1;
++            }
++            front = s_hb[s_hb_front];
 +            if (s_hi_w != hi_w || s_hi_h != hi_h) {
 +                if (hi_tex) SDL_DestroyTexture(hi_tex);
-+                free(hi_rgb);
 +                hi_w = s_hi_w; hi_h = s_hi_h;
-+                hi_rgb = (uint32_t *)malloc((size_t)hi_w * hi_h * 4);
 +                hi_tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888,
 +                                           SDL_TEXTUREACCESS_STREAMING, (int)hi_w, (int)hi_h);
 +                SDL_RenderSetLogicalSize(ren, (int)hi_w, (int)hi_h);
 +                fresh = 1;
 +            }
-+            if (fresh && hi_rgb)
-+                memcpy(hi_rgb, s_hi, (size_t)hi_w * hi_h * 4);
-+            s_hi_new = 0;
 +            pthread_mutex_unlock(&s_hi_lock);
-+            if (hi_tex && hi_rgb) {
++            if (hi_tex) {
++                /* Only the front buffer is ours here, until the next swap. */
 +                if (fresh) {
-+                    xbox_FramebufferApplyGamma(hi_rgb, (size_t)hi_w * hi_h);
-+                    SDL_UpdateTexture(hi_tex, NULL, hi_rgb, (int)(hi_w * 4));
++                    overlay_draw(front, hi_w, hi_h);
++                    SDL_UpdateTexture(hi_tex, NULL, front, (int)(hi_w * 4));
++                    shown_new++;
 +                }
 +                SDL_RenderClear(ren);
 +                SDL_RenderCopy(ren, hi_tex, NULL, NULL);
 +                SDL_RenderPresent(ren);
-+                snap_trigger_poll(hi_rgb, hi_w, hi_h);
++                snap_trigger_poll(NULL, 0, 0);
 +                goto shown;
 +            }
 +        } else {
@@ -19730,7 +20517,9 @@ index b9b8c3e..d30cb4c 100644
 -            t_title = now;
 -            flips_title = f;
 +        xbox_FramebufferApplyGamma(s_rgb, (size_t)s_fb_width * s_fb_height);
++        overlay_draw(s_rgb, s_fb_width, s_fb_height);
 +        SDL_UpdateTexture(tex, NULL, s_rgb, (int)(s_fb_width * 4));
++        shown_new++;
 +        SDL_RenderClear(ren);
 +        SDL_RenderCopy(ren, tex, NULL, NULL);
 +        SDL_RenderPresent(ren);
@@ -19741,9 +20530,13 @@ index b9b8c3e..d30cb4c 100644
 +            if (now - t0 >= 1000.0) {
 +                int f = s_flips;
 +                char tb[128];
++                int gap = __atomic_exchange_n(&s_flip_gap_max_us, 0, __ATOMIC_RELAXED);
 +                snprintf(tb, sizeof tb, "%s | FPS: %.1f | draws: %d", s_title,
 +                         t0 ? (f - f0) * 1000.0 / (now - t0) : 0.0, s_frame_draws);
 +                SDL_SetWindowTitle(win, tb);
++                snprintf(s_overlay_text, sizeof s_overlay_text, "FPS %d  SHOWN %d  MAX %dMS",
++                         f - f0, shown_new, (gap + 500) / 1000);
++                shown_new = 0;
 +                t0 = now; f0 = f;
 +            }
          }
@@ -19765,45 +20558,88 @@ index b9b8c3e..d30cb4c 100644
 -    if (tex)
 -        SDL_DestroyTexture(tex);
 +    if (hi_tex) SDL_DestroyTexture(hi_tex);
-+    free(hi_rgb);
 +    SDL_DestroyTexture(tex);
      SDL_DestroyRenderer(ren);
      SDL_DestroyWindow(win);
 -    if (!xbox_InputAnyOpen())
 -        SDL_Quit();
-+    return NULL;
-+}
-+
-+void xbox_FramebufferWindowStart(void)
-+{
-+    pthread_t th;
-+
-+    if (!getenv("RECOMP_FB_WINDOW"))
-+        return;
-+    if (__sync_val_compare_and_swap(&s_fb_running, 0, 1) != 0)
-+        return;
-+    if (pthread_create(&th, NULL, fb_thread, NULL) == 0)
-+        pthread_detach(th);
-     else
+-    else
 -        SDL_QuitSubSystem(FBWIN_SDL_SUBSYSTEMS);
 -    if (quit)
 -        exit(0);
 -    return s_guest_rc;
-+        s_fb_running = 0;
++    return NULL;
  }
-+/* The menu overlay and FPS counter: Windows window only for now. */
+ 
++#if defined(__APPLE__)
++/* macOS: Cocoa windows and events belong to the process's main thread (SDL
++ * otherwise blocks dispatching to it). The game runs on another thread
++ * (main.c) and the main thread runs the window loop here once asked. */
++static pthread_mutex_t s_main_lock = PTHREAD_MUTEX_INITIALIZER;
++static pthread_cond_t  s_main_cond = PTHREAD_COND_INITIALIZER;
++static int s_main_want, s_main_quit;
++
++void xbox_FramebufferMainThreadRun(void)
++{
++    int want;
++
++    pthread_mutex_lock(&s_main_lock);
++    while (!s_main_want && !s_main_quit)
++        pthread_cond_wait(&s_main_cond, &s_main_lock);
++    want = s_main_want;
++    pthread_mutex_unlock(&s_main_lock);
++    if (want)
++        fb_thread(NULL);
++}
++
++void xbox_FramebufferMainThreadQuit(void)
++{
++    pthread_mutex_lock(&s_main_lock);
++    s_main_quit = 1;
++    pthread_cond_broadcast(&s_main_cond);
++    pthread_mutex_unlock(&s_main_lock);
++}
++#endif
++
++void xbox_FramebufferWindowStart(void)
++{
++    if (!getenv("RECOMP_FB_WINDOW"))
++        return;
++    if (__sync_val_compare_and_swap(&s_fb_running, 0, 1) != 0)
++        return;
++#if defined(__APPLE__)
++    pthread_mutex_lock(&s_main_lock);
++    s_main_want = 1;
++    pthread_cond_broadcast(&s_main_cond);
++    pthread_mutex_unlock(&s_main_lock);
++#else
++    {
++        pthread_t th;
++        if (pthread_create(&th, NULL, fb_thread, NULL) == 0)
++            pthread_detach(th);
++        else
++            s_fb_running = 0;
++    }
++#endif
++}
++/* The settings menu overlay: Windows window only for now. */
 +void xbox_FramebufferMenu(const char *text) { (void)text; }
-+void xbox_FramebufferSetFpsOverlay(int on) { (void)on; }
-+int  xbox_FramebufferFpsOverlayOn(void) { return 0; }
++void xbox_FramebufferSetFpsOverlay(int on) { s_overlay = on != 0; }
++int  xbox_FramebufferFpsOverlayOn(void) { return fps_overlay_on(); }
 +void xbox_FramebufferSetFullscreen(int on) { s_fs_request = on != 0; }
 +int  xbox_FramebufferIsFullscreen(void) { return s_fullscreen; }
- 
++
  #endif /* !_WIN32 */
 +
-+/* No overlay in this presenter: the message goes to the log. */
++/* A message shown for a few seconds under the FPS line (e.g. a setting
++ * changed with a key), and in the log. */
 +void xbox_FramebufferOsd(const char *text)
 +{
 +    fprintf(stderr, "  [FBWIN] %s\n", text ? text : "");
++#if !defined(_WIN32)
++    snprintf(s_osd_text, sizeof s_osd_text, "%s", text ? text : "");
++    s_osd_until = now_ms() + 3000.0;
++#endif
 +}
 diff --git a/src/video/fb_present_web.c b/src/video/fb_present_web.c
 new file mode 100644
