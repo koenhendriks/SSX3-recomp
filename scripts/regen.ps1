@@ -57,7 +57,8 @@ try {
     }
     Py -m tools.recomp $xbe --all --split 250 --game-name "SSX 3" `
         --gen-dir (Join-Path $here "src\recomp\gen") `
-        --exclude-manual (Join-Path $port "ssx3_overrides.c")
+        --exclude-manual (Join-Path $port "ssx3_overrides.c") `
+        --entry-stubs --back-edge-yield
     Copy-Item (Join-Path $port "port_map.h") (Join-Path $here "src\recomp\gen\port_map.h")
 } finally { Pop-Location }
 "regen done ($Step)"
