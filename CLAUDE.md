@@ -1068,6 +1068,31 @@ All env defaults are set in `src/main.c` only when unset, so a run can override 
   pad_apply() from 0..32767 raw values (shared by the XInput and SDL
   backends); keys may be none. Probes: work\probe\controls_shot.ps1 (drives
   the window), keystest.ps1 (game reads it: Space as A on the main menu).
+- TEST RIDES AND THE END-TO-END TEST (2026-12-11): races for testing are
+  ridden by the autopilot (RECOMP_AUTOPILOT=1) with the race's own Unlimited
+  boost rule (autonav `rules=down+down+down+down+right+up+up+up` on My Rules,
+  screen 20; the cursor skips greyed rows, so count only enabled ones) --
+  Snow Jam in ~186 s. The end-to-end test is Conquer the Mountain's All Peak
+  Race (Peak 3 summit -> bottom of Metro-City, 25:00 rival challenge):
+  `tools\allpeak.ps1` drives it with autonav `keys:` (steps: buttons, w<ms>,
+  `ingame`, `autopilot`) on the save fixture work\saves\allpeak (owner's
+  save; CTM progress is per rider: Elise has it). Route: main menu down 1 ->
+  rider (rights from Zoe) -> free ride -> Start -> MCOMM Transport -> peak
+  list (Peak 3/2/1/All Mountain, cursor on All Mountain, WRAPS: 3 ups) ->
+  Race -> All Peak Race (down 2) -> "Transport now?" Yes -> fly-over (A) ->
+  rival briefing (A) -> race; autopilot on only then (in free ride it holds
+  the pad and Start does not open MCOMM). MCOMM screens drop presses during
+  their slide-in: wait >= 1 s per press.
+  Tried and not workable as is: player 1 on the game's own rider AI. Riders
+  are class "Player" (vtable 0x00282B08, ctor sub_0001CCE0, made by the rider
+  manager's sub_000139C0 for [0x00367F7C] humans, controller slot at +0xE70,
+  manager +0x40 + i*4) or "ComputerRider" (0x00282520, sub_00019E80, made by
+  sub_00013C60 for the rest up to [0x00367F84]); with the human count read
+  as 0 every slot is a computer rider, but the race then calls through null
+  pointers (the player object at manager +0x40) and shows a black loading
+  screen. Driving the Player object from the AI's decision word
+  (sub_00018C20 decodes it) is the remaining route. 0x003680DC is the replay
+  viewer's flag (holding it opens the race in the replay viewer).
 - BOOST CHEAT AND AUTOPILOT (2026-11-09): the game's own boost cheat (code
   detector at rider object +0xDA0, matcher sub_0013FC40, table 0x00329070
   = 5,1,0,4,1,0,3,1,0 boosts before each jump; update sub_0013FD20, wrapped:

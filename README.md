@@ -294,6 +294,37 @@ no save. Run these from the repo root on Windows:
 | `tools\burst.ps1 -From 15 -To 40 -Every 2` | screenshot burst during a race |
 | `tools\bench.ps1 -Seconds 60 -Peak N -Event N` | frame-time benchmark (`logs\bench_*.json`) |
 | `tools\xemu.ps1 start -Snapshot race_go -Paused` / `cap` / `press` | reference frames from xemu |
+| `tools\allpeak.ps1` | the end-to-end test: Conquer the Mountain's **All Peak Race**, Peak 3's summit to the bottom of Peak 1 (up to 25 minutes), ridden by the autopilot; needs the `work\saves\allpeak` fixture (below) |
+
+Scripted windows open on the second monitor when there is one, without
+taking the focus (behind your other windows otherwise).
+
+**Test races at full pace.** Races are ridden by the autopilot
+(`RECOMP_AUTOPILOT=1`, F8): player 1 steers along the line the computer
+riders follow. It does no tricks, so the boost meter stays empty unless the
+race's own **Unlimited boost** rule is on; autonav sets the My Rules
+modifiers before the race with `rules=` (rows: Continue, Super AI, AI
+Headstart, Start with full boost, Unlimited boost, ...; the cursor skips
+greyed rows):
+
+```
+RECOMP_AUTONAV=race,peak=0,mode=0,event=0,rules=down+down+down+down+right+up+up+up
+RECOMP_AUTOPILOT=1
+```
+
+Snow Jam then finishes in about 3 minutes at 80-100 km/h. Add `down+right`
+first for Super AI as well (faster, closer computer riders). The peak runs
+are the last Race event of each peak: `peak=2,event=1` The Throne,
+`peak=1,event=2` Ruthless, `peak=0,event=2` Happiness. Avoid the F7 boost
+cheat for test rides: its top-speed straight line pins the rider into the
+terrain on The Throne.
+
+**The All Peak Race fixture.** Conquer the Mountain progress belongs to the
+rider, and the race unlocks once that rider has Peak 3's races done. Copy a
+`game\UDATA` with such a rider to `work\saves\allpeak\UDATA` and run
+`tools\allpeak.ps1 -Rider N` (N = right presses from Zoe on Select
+Character: Zoe, Moby, Psymon, Griff, Viggo, Elise, Nate, Mac, Allegra,
+Kaori; default 5, Elise).
 
 ## Known issues
 
