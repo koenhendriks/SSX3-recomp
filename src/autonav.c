@@ -311,7 +311,7 @@ static DWORD WINAPI keys_thread(LPVOID unused)
             while (GetTickCount() - t_in < 60000) {
                 uint32_t sp = g_ssx3_ui_screen_ptr, vt = g_ssx3_ui_screen_vt;
                 int up = app_vt() == VT_INGAME && sp && ((MEM16(sp + 0x1C) >> 8) & 0x3F) == 5
-                         && (vt & 0xFFFF0000u) == 0x00290000u && vt != VT_PAUSE && vt != VT_QUIT;
+                         && (vt & 0xFFFF0000u) == SSX3_OVERLAY_PAGE && vt != VT_PAUSE && vt != VT_QUIT;
                 Sleep(50);
                 if (!up) { since = 0; continue; }
                 if (!since) since = GetTickCount();

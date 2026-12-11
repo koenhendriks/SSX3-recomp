@@ -1162,7 +1162,7 @@ int ssx3_InGameMenuUp(void)
 static int ssx3_FullScreenPanelUp(void)
 {
     uint32_t vt = s_ingame_menu_vt;
-    return (vt == 0x00298650u || vt == 0x00298788u) && ssx3_InGameMenuUp();
+    return (vt == VA(0x00298650) || vt == VA(0x00298788)) && ssx3_InGameMenuUp();
 }
 
 /* Forget the remembered menu once it has closed (or is no longer that
@@ -2682,7 +2682,7 @@ void sub_001AE030(void)
          * faster than the ticks and input lag grows. */
         static int on = -1;
         static unsigned n, most;
-        uint32_t im = MEM32(0x0036952Cu);
+        uint32_t im = MEM32(VA(0x0036952C));
         if (on < 0)
             on = getenv("RECOMP_RING_STATS") != NULL;
         if (on && im >= 0x10000u) {
@@ -2905,9 +2905,9 @@ static int drawq_entry_ok(uint32_t ren, uint32_t e, uint32_t *bad_obj, uint32_t 
             return 0;
         obj = MEM32(e);
         vt = drawq_va_ok(obj) ? MEM32(obj) : 0;
-        m = vt >= 0x00281C40u && vt < 0x002FB500u ? MEM32(vt) : 0;
-        if (!drawq_va_ok(obj) || !(vt >= 0x00281C40u && vt < 0x002FB500u)
-            || !(m >= 0x00011000u && m < 0x00281C40u)) {
+        m = vt >= VA(0x00281C40) && vt < VA(0x002FB500) ? MEM32(vt) : 0;
+        if (!drawq_va_ok(obj) || !(vt >= VA(0x00281C40) && vt < VA(0x002FB500))
+            || !(m >= 0x00011000u && m < VA(0x00281C40))) {
             *bad_obj = obj;
             *bad_vt = vt;
             return 0;
@@ -3013,7 +3013,7 @@ void sub_0013FD20(void)
     static const uint8_t code[9] = { 5, 1, 0, 4, 1, 0, 3, 1, 0 };
     uint32_t det = g_ecx;
     uint32_t vbt = MEM32(det), p1 = ssx3_RiderObj(0);
-    int player = p1 && vbt >= 0x00281C40u && vbt < 0x002FB500u && det + MEM32(vbt + 4) == p1;
+    int player = p1 && vbt >= VA(0x00281C40) && vbt < VA(0x002FB500) && det + MEM32(vbt + 4) == p1;
     uint8_t st0 = 0, step0 = 0, n0 = 0, st, step;
     int forced = 0;
     if (player) {
@@ -3040,8 +3040,8 @@ void sub_0013FD20(void)
     if (forced == 1 && st != 1) {
         static int told;
         if (!told++)
-            log_msg(LOG_WARN, "PLAY", "boost cheat: the game keeps it off here (0x367A98 = %u)",
-                    MEM8(0x00367A98u));
+            log_msg(LOG_WARN, "PLAY", "boost cheat: the game keeps it off here (0x%X = %u)",
+                    VA(0x00367A98), MEM8(VA(0x00367A98)));
     } else if (forced == 1 && !s_cheat_on_now) {
         uint32_t base = det + MEM32(vbt + 4);
         float meter;

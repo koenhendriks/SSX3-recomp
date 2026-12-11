@@ -78,7 +78,7 @@ enough). An XBE whose `.text` matches no port is built as PAL. Adding `analysis/
 
 ## NTSC-U port
 
-200 addresses: 186 checked by content with two independent matches (`high`), 14 with one (`medium`), plus the 3
+209 addresses: 195 checked by content with two independent matches (`high`), 14 with one (`medium`), plus the 4
 bounds and 2 absent vtables. The medium ones, if something looks off:
 
 | PAL | NTSC-U | What |
@@ -94,6 +94,22 @@ bounds and 2 absent vtables. The medium ones, if something looks off:
 | `0x00298448`, `0x002984B0` | `0x00291670`, `0x002916D8` | race end / run result vtables |
 | `0x00346440` | `0x003176E0` | event id (0x40 above the profile table, as in PAL) |
 | `0x00369458` | `0x0033A578` | results place array: NTSC-U keeps it below the score array, not 0x50 after it |
+
+Added on the merge into main (2026-12-12), for code written after the port. Functions: the instruction stream
+(addresses masked) matches exactly one NTSC-U function, at the drift of its mapped neighbours. Data: the instructions
+that use the address, in functions matched that way. Vtables: also every entry's body.
+
+| PAL | NTSC-U | What, and the evidence |
+|---|---|---|
+| `0x0013FD20` | `0x0013FC70` | boost cheat detector, wrapped for the boost cheat and the autopilot; 912 bytes, one exact match |
+| `0x001AE030` | `0x00205E60` | frame-timer tick (vblank grid); exact match, app-loop drift +0x57E30 like `0x001ADF60` |
+| `0x001EE440` | `0x001C0F00` | draw queue entry (the [DRAWQ] safeguard); exact match, drift -0x2D540 like `0x001EAB40` |
+| `0x001F3020` | `0x001C5AE0` | renderer flush/present (once per frame); exact match, drift -0x2D540 |
+| `0x0023B490` | `0x002360B0` | D3D vblank DPC (vblank fast-ack); exact match, XDK drift -0x53E0 |
+| `0x00281C40` | `0x0027C860` | `.rdata` start (section table; 5 `call [..]` uses agree) |
+| `0x002FB500` | `0x002EF080` | `.data` start (section table; one `mov eax, imm` use agrees) |
+| `0x00298788` | `0x002919B0` | transport prompt vtable; 3 constructors store it, 25 of 25 entries have the same bodies |
+| `0x00367A98` | `0x00338D38` | boost cheat lock byte; 17 uses in 7 matched functions agree, drift as `0x00367F90` |
 
 Not ported: `scripts/race_loop.sh` and the Windows test scripts in `tools/` still hold PAL vtables and a PAL poke
 address. Use `RECOMP_AUTONAV` on another build.
