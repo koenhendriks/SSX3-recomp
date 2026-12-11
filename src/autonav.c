@@ -13,7 +13,8 @@
  * (up down left right a b x y start back) 700 ms apart, log
  * "[AUTONAV] keys done" and stop. Two more steps: w<ms> waits, "ingame"
  * waits until the game is in an event (free ride or a race) for 2 s,
- * "autopilot" turns the autopilot (autopilot.c) on from there.
+ * "brief" waits for a briefing panel and presses A on it, "autopilot"
+ * turns the autopilot (autopilot.c) on from there.
  * The All Peak Race (Conquer the Mountain, Peak 3 -> Peak 1, needs a save
  * that has it, e.g. the allpeak fixture with Elise): see tools/allpeak.ps1.
  * rider = right presses on Select Character, peak = down presses on the
@@ -299,6 +300,29 @@ static DWORD WINAPI keys_thread(LPVOID unused)
         char b[32];
         if (tok[0] == 'w' && tok[1] >= '0' && tok[1] <= '9') {      /* w<ms>: wait */
             Sleep((DWORD)atoi(tok + 1));
+            continue;
+        }
+        if (!strcmp(tok, "brief")) {
+            /* until a briefing panel (any in-game menu screen but the pause
+             * menu and the quit dialog) has been up 300 ms, then A; gives
+             * up after 60 s */
+            DWORD t_in = GetTickCount(), since = 0;
+            int ok = 0;
+            while (GetTickCount() - t_in < 60000) {
+                uint32_t sp = g_ssx3_ui_screen_ptr, vt = g_ssx3_ui_screen_vt;
+                int up = app_vt() == VT_INGAME && sp && ((MEM16(sp + 0x1C) >> 8) & 0x3F) == 5
+                         && (vt & 0xFFFF0000u) == 0x00290000u && vt != VT_PAUSE && vt != VT_QUIT;
+                Sleep(50);
+                if (!up) { since = 0; continue; }
+                if (!since) since = GetTickCount();
+                if (GetTickCount() - since >= 300) { ok = 1; break; }
+            }
+            fprintf(stderr, "[AUTONAV] t=%lu keys: %s\n", (unsigned long)(GetTickCount() - s_t0),
+                    ok ? "at the briefing" : "no briefing in 60 s");
+            fflush(stderr);
+            if (ok)
+                press("a:200", "keys");
+            Sleep(700);
             continue;
         }
         if (!strcmp(tok, "autopilot")) {        /* the autopilot on from here */

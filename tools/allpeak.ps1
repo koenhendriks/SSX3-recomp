@@ -1,6 +1,6 @@
 # The end-to-end test: Conquer the Mountain's All Peak Race, Peak 3's summit
-# to the bottom of Peak 1 (up to ~30 minutes), ridden by the autopilot
-# (Conquer the Mountain races have no My Rules, so no unlimited boost). Needs a save that has the race unlocked: the
+# to the bottom of Peak 1 (25:00 to beat), ridden by the autopilot with the
+# boost meter kept full. Needs a save that has the race unlocked: the
 # fixture work\saves\allpeak (not in git; a copy of a game\UDATA in which
 # the rider below has Peak 3's races done -- the owner's Elise). The route:
 # main menu -> Conquer The Mountain -> rider -> free ride -> Start ->
@@ -18,15 +18,21 @@ $rights = (@("right") * $Rider) -join ","
 # while the menus are driven.
 $route = "down,a,$rights,a,ingame,w8000,start,w2500,down,w1000,a,w3000," +
          "up,w1000,up,w1000,up,w1000,a,w3000,a,w3000," +
-         "down,w1000,down,w1000,a,w3000,a,w6000,ingame,w3000,a,w4000,a,w4000,a,w2000,autopilot"
+         "down,w1000,down,w1000,a,w3000,a,w6000,ingame,w3000,a,brief,w1500,autopilot"
+# The meter kept full (RECOMP_AUTOPILOT_BOOST): CTM races have no
+# Unlimited boost rule, and without boost the rider falls short of the gaps.
 $e = @{ RECOMP_RES = "1080"; RECOMP_AUTONAV = "keys:$route"
-        RECOMP_LOG_LEVEL = "debug" }
+        RECOMP_AUTOPILOT_BOOST = "1"; RECOMP_LOG_LEVEL = "debug" }
 foreach ($k in $Env.Keys) { $e[$k] = $Env[$k] }
 & "$PSScriptRoot\live.ps1" start -Dir $Dir -Save allpeak -Env $e
 $log = Join-Path $Dir "stderr.txt"
+$pidFile = Join-Path $Dir "live.pid"
+$myPid = if (Test-Path $pidFile) { [int](Get-Content $pidFile) } else { 0 }
 $t0 = Get-Date
 while (((Get-Date) - $t0).TotalMinutes -lt $Minutes) {
     Start-Sleep -Seconds 15
+    # Our game gone (stopped by hand, or another run took the folder): done.
+    if (-not $myPid -or -not (Get-Process -Id $myPid -ErrorAction SilentlyContinue)) { "game exited"; break }
     $txt = Get-Content $log -Raw -ErrorAction SilentlyContinue
     if ($txt -match "over the finish line" -or $txt -match "\[CRASH\] Access") { break }
 }
@@ -34,6 +40,9 @@ $txt = Get-Content $log -Raw -ErrorAction SilentlyContinue
 $fin = [regex]::Matches($txt, "over the finish line").Count
 $crash = [regex]::Matches($txt, "\[CRASH\] Access").Count
 $perf = [regex]::Matches($txt, "\[PERF\] last minute: ([^\r\n]*)") | ForEach-Object { $_.Groups[1].Value }
-"All Peak Race: finished $fin, crashes $crash, $([int]((Get-Date) - $t0).TotalSeconds) s"
+$sect = [regex]::Matches($txt, "autopilot: next section").Count
+"All Peak Race: finished $fin, crashes $crash, sections after the first $sect, $([int]((Get-Date) - $t0).TotalSeconds) s"
 $perf | ForEach-Object { "  $_" }
-& "$PSScriptRoot\live.ps1" stop -Dir $Dir
+# Stop only the game this run started, never a newer run's in the same folder.
+$now = if (Test-Path $pidFile) { [int](Get-Content $pidFile) } else { 0 }
+if ($myPid -and $now -eq $myPid) { & "$PSScriptRoot\live.ps1" stop -Dir $Dir }

@@ -116,6 +116,8 @@ struct VkrContext {
     uint32_t sh_w, sh_h;
     int sh_n, sh_next;
     int sh_off;                     /* this submit must not use them (vkr_read_back) */
+    int sh_dead;                    /* presenter stopped releasing them: readback for good */
+    int sh_timeouts;                /* keyed-mutex timeouts in a row */
     int want_full;                  /* read the full image back as well (recording, tests) */
     VkInstance inst;
     VkPhysicalDevice phys;
@@ -2997,7 +2999,7 @@ static int shared_copy(VkrContext *c, int slot, VkImage src)
     VkImageMemoryBarrier2 b = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
     VkDependencyInfo di = {VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
     int t = c->sh_next;
-    if (!c->sh_n || c->sh_off || c->sh_w != c->sw || c->sh_h != c->sh)
+    if (!c->sh_n || c->sh_off || c->sh_dead || c->sh_w != c->sw || c->sh_h != c->sh)
         return 0;
     b.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
     b.subresourceRange.levelCount = 1; b.subresourceRange.layerCount = 1;
@@ -3159,7 +3161,21 @@ int vkr_flip_submit(VkrContext *c)
     }
 #endif
     c->fr[slot].submit_ms = vkr_now_ms();
-    CK_FRAME(vkQueueSubmit(c->queue, 1, &si, c->fence), return -1);
+    {
+        VkResult r = vkQueueSubmit(c->queue, 1, &si, c->fence);
+        /* VK_TIMEOUT: the shared texture's keyed mutex was not released in
+         * 100 ms. Once now and then at start-up (that frame is dropped);
+         * every time after the presenter lost its device (a driver reset):
+         * then frames go back to the readback path for good. */
+        if (r == VK_TIMEOUT && c->fr[slot].sh_tex >= 0 && ++c->sh_timeouts >= 5 && !c->sh_dead) {
+            c->sh_dead = 1;
+            log_msg(LOG_WARN, "VKR", "shared presentation stopped answering (keyed mutex timeouts); "
+                    "frames go through readback from now on");
+        }
+        if (r == VK_SUCCESS)
+            c->sh_timeouts = 0;
+        CK_FRAME(r, return -1);
+    }
     pthread_mutex_lock(&c->lock);
     c->fr[slot].busy = 1;
     pthread_mutex_unlock(&c->lock);
