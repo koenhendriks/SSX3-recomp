@@ -1135,6 +1135,23 @@ All env defaults are set in `src/main.c` only when unset, so a run can override 
   start-grid snap at a new section, and RECOMP_AI_PILOT_CATCHUP=1.3
   (rubber-band speed scale base+0x36C) in allpeak.ps1 -- it FINISHES in
   ~22:15 of the 25:00.
+- LENS FLARE CRASH (2026-12-13, owner's crash on v0.2.12: free ride on
+  Peak 1, draw distance 2x, access violation reading 0xFFFF0040 in
+  sub_00146DC0 <- renderer callback 0x001F26FB <- present): the flare list
+  object (in-game state +0x1C) keeps rows of 256 records of 0x38 bytes per
+  (frame parity, viewport) at +0xA0, counts at +0x70 (filled by
+  sub_00146D00, reset by sub_00146CD0). For a flare whose occlusion query
+  has no result the game copies the value from the flare in the same slot of
+  the previous frame's row, without checking that row's count; with the
+  Vulkan renderer no query ever has a result (ssx3_lensfx_nowait), so every
+  flare does that every frame, and when the count jumps the slot is stale
+  or uninitialised. A _gen wrapper (ssx3_overrides.c) points such slots at
+  the current flare first. RECOMP_LENSFX_POISON=1 + RECOMP_LENSFX_FIX=0
+  reproduces the crash in seconds. The crash coincided (< 100 ms, from the
+  minidump: the mark thread had not seen the press yet) with both sticks
+  being clicked -- the click most likely switched the view; not verified.
+  Minidumps without a debugger: thread stacks by scanning for exe addresses
+  against the .map (the dump's ThreadList/ModuleList streams).
 - HIGH FPS (2026-12-12, branch high-fps; docs/HIGH-FPS.md = work queue +
   log): RECOMP_FPS=120|144|165|240|0 (launcher "Frame rate", F1 menu next
   start; default 60). The game is fixed-step (frame timer sub_001AE030 = one

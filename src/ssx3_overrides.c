@@ -986,6 +986,73 @@ void sub_001F8760(void)
 }
 
 /*
+ * Lens flare results (sub_00146DC0, the renderer's per-frame callback
+ * [renderer+0xBC1C4], on the in-game state's flare list object, state+0x1C):
+ * the visible flares of a frame are records of 0x38 bytes -- rows of 256 per
+ * (frame parity, viewport) at obj+0xA0, counts at obj+0x70 -- each with its
+ * flare object at +0 and "query issued" at +0xE. For a record whose
+ * occlusion query has no result yet (vtable +0xC -> sub_001F8760) the game
+ * keeps showing the last value: it copies it from the flare in THE SAME SLOT
+ * OF THE PREVIOUS FRAME's row ([prev.flare + 0x40 + 4 * viewport]) without
+ * checking that the previous frame had that many flares. On the console the
+ * result is nearly always there; with the Vulkan renderer it never is
+ * (ssx3_lensfx_nowait), so every flare takes that path every frame -- and
+ * when the count jumps (a camera switch, a look back) the slots past the
+ * previous frame's count hold whatever that memory held. Owner's crash,
+ * v0.2.12: slot 43, "flare" 0xFFFF0000, access violation at 0xFFFF0040.
+ * Before the game's code runs, such slots (and any that do not point into
+ * guest RAM) are pointed at the current frame's own flare: its value stays
+ * what it was. RECOMP_LENSFX_FIX=0 = off; RECOMP_LENSFX_POISON=1 fills the
+ * unused slots with 0xFFFF0000 first (test: crashes without the fix).
+ */
+extern void sub_00146DC0_gen(void);
+
+static int lensfx_ptr_ok(uint32_t p)
+{
+    uint32_t a = p & 0x7FFFFFFFu;               /* RAM is mapped at 0 and 0x80000000 */
+    return a >= 0x10000u && a < 0x04000000u - 0x100u;
+}
+
+void sub_00146DC0(void)
+{
+    static int fix = -1, poison = -1;
+    static unsigned said;
+    uint32_t self = g_ecx;
+    if (fix < 0) {
+        const char *e = getenv("RECOMP_LENSFX_FIX"), *q = getenv("RECOMP_LENSFX_POISON");
+        fix = !(e && e[0] == '0');
+        poison = q && q[0] == '1';
+    }
+    if ((fix || poison) && self && !MEM8(self + 0xE904)) {
+        int32_t v = (int32_t)MEM32(MEM32(VA(0x003AA570)) + 0xED228);
+        uint32_t par = (uint32_t)(v & 1), other = par ^ 1, nview = MEM32(self + 0xE900), i, k;
+        if (v < 0 || nview > 2)
+            nview = 0;                          /* not a state this was written for */
+        for (i = 0; i < nview; i++) {
+            uint32_t ncur = MEM32(self + 0x70 + (par * 2 + i) * 4);
+            uint32_t nprev = MEM32(self + 0x70 + (other * 2 + i) * 4);
+            uint32_t cur = self + 0xA0 + ((par * 2 + i) << 8) * 0x38;
+            uint32_t prev = self + 0xA0 + ((other * 2 + i) << 8) * 0x38;
+            if (ncur > 256) ncur = 256;         /* a row */
+            if (poison)
+                for (k = nprev; k < 256; k++)
+                    ST32(prev + k * 0x38, 0xFFFF0000u);
+            if (!fix)
+                continue;
+            for (k = 0; k < ncur; k++) {
+                uint32_t pf = MEM32(prev + k * 0x38), cf = MEM32(cur + k * 0x38);
+                if (k < nprev && lensfx_ptr_ok(pf))
+                    continue;
+                if (k < nprev && said < 5 && ++said)
+                    log_msg(LOG_WARN, "LENSFX", "flare slot %u of the previous frame held %08X: skipped", k, pf);
+                ST32(prev + k * 0x38, cf);
+            }
+        }
+    }
+    sub_00146DC0_gen();
+}
+
+/*
  * EA job queues (RECOMP_JOB_TRACE=1): the 43% race-load stall leaves a
  * world-stream job unrun with every worker asleep. The queue is
  * {count +0, flags +4, head +8, tail +0xC, compare fn +0x10, ctx +0x14,
