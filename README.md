@@ -3,8 +3,8 @@
 [![Listed on PlayPorted](https://playported.com/badge.svg)](https://playported.com/ports/434-ssx-3/)
 <a href="https://recomplauncher.com/game/ssx3-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-Static recompilation of **SSX 3** (original Xbox, PAL; NTSC-U from source, see
-[docs/PORTS.md](docs/PORTS.md)) into a native program
+Static recompilation of **SSX 3** (original Xbox: the PAL disc, and the
+NTSC-U disc in beta; see [docs/PORTS.md](docs/PORTS.md)) into a native program
 for **Windows, Linux and macOS**, built with
 [xboxrecomp](https://github.com/sp00nznet/xboxrecomp). The game's own code
 runs as native code, and the Xbox GPU is emulated on Vulkan. It plays at
@@ -29,7 +29,10 @@ the scripts below.
 
 1. Download **SSX3-recomp.zip** from the [latest release](https://github.com/koenhendriks/SSX3-recomp/releases/latest) and unzip it anywhere.
 2. Run **`launcher.exe`**, press **Browse** and pick the folder with your
-   `default.xbe` and `data\` (SSX 3, PAL). The launcher checks it.
+   `default.xbe` and `data\` (SSX 3). The launcher checks it and says which
+   version it found. The **PAL** (European) disc is the one this port is
+   developed and tested on; the **NTSC-U** (North American) disc also plays,
+   but its support is in **beta**.
 3. Pick your settings and press **Play**.
 
 <img src="docs/screenshots/51-launcher.png" width="760" alt="The launcher: game folder, display (resolution, aspect ratio, frame pacing, frame rate), graphics, audio, game and log options, controllers">
@@ -42,7 +45,7 @@ The release carries a [`recomplauncher.json`](recomplauncher.json), so
 [RecompLauncher](https://recomplauncher.com/game/ssx3-recomp) can install and
 update the game, set it up from your copy and back up your saves. Install
 SSX3-recomp there, pick the folder with your `default.xbe` and `data\` (SSX 3,
-PAL) in its Easy Setup, and press Play: it starts `ssx3_recomp.exe` directly,
+PAL for the best experience; NTSC-U is in beta) in its Easy Setup, and press Play: it starts `ssx3_recomp.exe` directly,
 with the settings from the game's page (the same ones as `launcher.exe`, passed
 as `RECOMP_<NAME>=<value>` arguments). F1 in game still changes them while you
 play.
@@ -51,8 +54,10 @@ Under RecompLauncher everything the game writes goes in the install's
 `recompdata\` folder: saves in `recompdata\saves\UDATA`, the emulated hard
 disk in `recompdata\system`, logs in `recompdata\logs` (the Saves and Logs
 buttons open them; there the session log is named `ssx3_<time>.log`, so a
-report sent from RecompLauncher carries it). A copy of SSX 3 that is not the
-PAL version is refused with a message saying which version it is. Saves from `launcher.exe` (`%LOCALAPPDATA%\xboxrecomp\UDATA`,
+report sent from RecompLauncher carries it). The Windows release has a
+program for each disc version: `ssx3_recomp.exe` (PAL) hands over to
+`ssx3_recomp_ntsc.exe` when the files are the NTSC-U disc's, however the game
+was started. Any other copy is refused with a message. Saves from `launcher.exe` (`%LOCALAPPDATA%\xboxrecomp\UDATA`,
 or `game\UDATA` from older versions) are not moved: copy the `UDATA` folder
 into the Saves folder once. Controls (`keys.ini`, set in `launcher.exe`'s
 Controls window) and asset mods (`mods\`, Open Mods Folder) are read from the
@@ -379,28 +384,6 @@ rider, and the race unlocks once that rider has Peak 3's races done. Copy a
 `tools\allpeak.ps1 -Rider N` (N = right presses from Zoe on Select
 Character: Zoe, Moby, Psymon, Griff, Viggo, Elise, Nate, Mac, Allegra,
 Kaori; default 5, Elise).
-
-## Known issues
-
-- **No more than 60 FPS.** The game's logic, physics and race clock run per
-  60 Hz frame; faster frames would speed the game up.
-- **Peaks 2 and 3** are locked on a fresh save, as in the original game.
-  Unlock them in game.
-- **Being looked into:** black ground at the start of a Conquer the
-  Mountain race entered by riding into it (seen once at Gravitude; gone
-  after a restart). If you see it, press F12 and try F4 / F5 / F6.
-- **Untested.** Audio hasn't been checked by ear in every mode.
-
-## Screenshots of the journey
-
-| | | |
-|---|---|---|
-| ![](docs/screenshots/01-black-window-no-draws.png) | ![](docs/screenshots/05-intro-movie.png) | ![](docs/screenshots/12-gameplay-race.png) |
-| first boot: a black window | the intro movie plays | first race (software renderer, ~5 FPS) |
-| ![](docs/screenshots/21-race-async-11fps.png) | ![](docs/screenshots/27-vulkan-race-57fps.png) | ![](docs/screenshots/29-metro-city-60fps.png) |
-| asynchronous GPU executor, 11 FPS | Vulkan renderer, 57 FPS | Metro-City at 60 FPS |
-| ![](docs/screenshots/17-title-screen.png) | ![](docs/screenshots/30-equip-gear.png) | ![](docs/screenshots/31-load-game.png) |
-| title screen | Equip Gear | loading a hard-disk save |
 
 ## Legal
 
