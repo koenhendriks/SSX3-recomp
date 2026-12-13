@@ -27,7 +27,9 @@ while (((Get-Date) - $t0).TotalSeconds -lt 600) {
     if ($txt -match "\[CRASH\]") { break }
     if (-not $raceAt -and $txt -match "player 1 rides on the computer-rider AI") { $raceAt = Get-Date }
     if ($raceAt -and -not $Full -and ((Get-Date) - $raceAt).TotalSeconds -ge $Seconds + 10) { break }
-    if ($Full -and $txt -match "event result:") { break }
+    # the finish: the results line, or (a podium finish shows a screen that
+    # waits for a button first) the pilot's own end-of-event line
+    if ($Full -and $txt -match "event result:|\[AIPILOT\] event done") { Start-Sleep -Seconds 5; break }
     if ($myPid -and -not (Get-Process -Id $myPid -ErrorAction SilentlyContinue)) { break }
 }
 $txt = Get-Content $log -Raw -ErrorAction SilentlyContinue

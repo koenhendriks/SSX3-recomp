@@ -149,7 +149,7 @@ All env defaults are set in `src/main.c` only when unset, so a run can override 
 
 - Status (2026-10-13): PLAYABLE to gameplay, reliably (3/3 boot→race) —
   boot → intro → menus → race load → live race on Snow Jam with full HUD
-  (docs/screenshots/12; 13-15 in git history), 6-8 FPS (was ~4-5) with the toolkit's software rasteriser (multithreaded; the D3D11
+  (screenshots 12-15 in git history), 6-8 FPS (was ~4-5) with the toolkit's software rasteriser (multithreaded; the D3D11
   pgraph translator is not used for vertex-program titles). The fix that got
   the race to load was seeding script native 0x69 (below). Next: speed
   (hardware rendering), audio output check, real-pad/keyboard play.
@@ -1096,6 +1096,27 @@ All env defaults are set in `src/main.c` only when unset, so a run can override 
     fast one. Now discrete first (RECOMP_VK_DEVICE=<n> overrides; several
     devices are logged) and the exe exports NvOptimusEnablement /
     AmdPowerXpressRequestHighPerformance. Not tested on such a laptop.
+- NTSC-U IN THE WINDOWS RELEASE (2026-12-13, after the reports above): a
+  program per disc version, ssx3_recomp.exe (PAL) + ssx3_recomp_ntsc.exe;
+  either hands over to the other for the other disc's files
+  (main.c run_other_build: same args/env/stdio, a kill-on-close job, exit
+  code passed on; SSX3_CHAINED stops a loop). Build: scripts/regen-ntsc.sh
+  -> work/ntsc/gen (private toolkit copy work/ntsc/tk),
+  scripts/sync-windows.sh --ntsc -> C:\Code\Xbox\ssx3-recomp-ntsc, its
+  tools\build.bat; tools\package.ps1 takes its exe. docs/PORTS.md has the
+  steps and the 16 addresses added (tools/xbe_port/match.py). After ANY
+  override change run both regen.sh and regen-ntsc.sh. ai_rider.c had bare
+  addresses (vtable, return address, path manager) that the port could not
+  see: always VA(). Tested on Windows with the NTSC-U files
+  (C:\Code\Xbox\ntsc-disc\game): hand-over, launcher, RecompLauncher-style
+  start, Snow Jam on the AI pilot at 60 and 120, the lens flare poison test,
+  F1 menu, the All Peak Race (allpeak.ps1 -Env @{RECOMP_GAME_DIR=...}: 22:03
+  of the 25:00; the PAL fixture save loads on NTSC-U), the boost cheat
+  (uberLevel 11) and the debug menu. Players are told NTSC-U is beta
+  (launcher line, recomplauncher.json input help, readmes): PAL is the disc
+  the port is developed on. hifps_test -Full: a podium finish shows
+  a screen (PAL 002985E8) that waits for a button, so it ends on the pilot's
+  "event done" line.
 - CONTROL REMAPPING (2026-12-02): launcher Controls... window (launcher.c
   controls_*: click a box, press a key or a controller button / trigger /
   stick direction; click again = unbound) writes keys.ini next to the game.

@@ -851,6 +851,94 @@ static int find_game_dir(char *tried, size_t tried_size)
 }
 
 
+#ifdef _WIN32
+/*
+ * One program per version of the disc (a release has ssx3_recomp.exe for PAL
+ * and ssx3_recomp_ntsc.exe for NTSC-U: the lifted code differs). Started on
+ * the other version's files, this one starts the program made for them, with
+ * the same arguments, environment and output, waits and returns its exit
+ * code -- so every way of starting the game (launcher.exe, RecompLauncher, a
+ * double click, the scripts) plays either disc. 1 = done, *code is the result;
+ * 0 = these are our files, or there is no program for them (then the
+ * wrong-disc message below).
+ */
+static int run_other_build(const char *xbe_path, int *code)
+{
+    unsigned char hdr[0x12C];
+    uint32_t ent, e;
+    char self[MAX_PATH], other[MAX_PATH + 32], *slash, *cmd;
+    const char *name, *args;
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    HANDLE job;
+    DWORD ec = 1;
+    FILE *f = fopen(xbe_path, "rb");
+    if (!f)
+        return 0;
+    if (fread(hdr, 1, sizeof hdr, f) != sizeof hdr || memcmp(hdr, "XBEH", 4)) {
+        fclose(f);
+        return 0;
+    }
+    fclose(f);
+    memcpy(&ent, hdr + 0x128, 4);
+    e = ent ^ 0xA8FC57ABu;
+    if (e == YOUR_GAME_ENTRY_POINT || (ent ^ 0x94859D4Bu) == YOUR_GAME_ENTRY_POINT)
+        return 0;
+    name = e == 0x00181A22u ? "ssx3_recomp_ntsc.exe" : e == 0x00181AD2u ? "ssx3_recomp.exe" : NULL;
+    if (!name || getenv("SSX3_CHAINED"))        /* never back and forth */
+        return 0;
+    if (!GetModuleFileNameA(NULL, self, sizeof self) || !(slash = strrchr(self, '\\'))
+            || !_stricmp(slash + 1, name))
+        return 0;
+    snprintf(other, sizeof other, "%.*s\\%s", (int)(slash - self), self, name);
+    if (GetFileAttributesA(other) == INVALID_FILE_ATTRIBUTES)
+        return 0;
+    args = GetCommandLineA();                   /* past our own name */
+    if (*args == '"') {
+        for (args++; *args && *args != '"'; args++)
+            ;
+        if (*args) args++;
+    } else {
+        while (*args && *args != ' ' && *args != '\t')
+            args++;
+    }
+    cmd = (char *)malloc(strlen(other) + strlen(args) + 8);
+    if (!cmd)
+        return 0;
+    sprintf(cmd, "\"%s\"%s", other, args);
+    SetEnvironmentVariableA("SSX3_CHAINED", "1");
+    ZeroMemory(&si, sizeof si);
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESTDHANDLES;          /* a script's redirections go along */
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    if (!CreateProcessA(other, cmd, NULL, NULL, TRUE, CREATE_SUSPENDED, NULL, NULL, &si, &pi)) {
+        free(cmd);
+        SetEnvironmentVariableA("SSX3_CHAINED", NULL);
+        return 0;
+    }
+    free(cmd);
+    /* ends with us: whoever stops this process (a launcher's Stop, a test
+     * script) stops the game */
+    job = CreateJobObjectA(NULL, NULL);
+    if (job) {
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION li;
+        ZeroMemory(&li, sizeof li);
+        li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        SetInformationJobObject(job, JobObjectExtendedLimitInformation, &li, sizeof li);
+        AssignProcessToJobObject(job, pi.hProcess);
+    }
+    ResumeThread(pi.hThread);
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    GetExitCodeProcess(pi.hProcess, &ec);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    *code = (int)ec;
+    return 1;
+}
+#endif
+
 /* ── WinMain ───────────────────────────────────────────────── */
 
 #ifndef _WIN32
@@ -1155,6 +1243,13 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         }
 #ifdef _WIN32
         {
+            int code;
+            if (run_other_build(s_game_xbe, &code))
+                return code;
+        }
+#endif
+#ifdef _WIN32
+        {
             /* Started without a console or redirection (a double-click: the
              * exe is a GUI program): the log goes to logs\ beside the game
              * folder instead of nowhere. play.bat and the scripts redirect. */
@@ -1251,10 +1346,15 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
             const char *theirs = e == 0x00181A22u ? "the NTSC-U (North American) version"
                                : e == 0x00181AD2u ? "the PAL (European) version"
                                : "another version";
-            char msg[400];
-            snprintf(msg, sizeof msg, "This copy of SSX 3 is %s.\n\nThis download only plays the "
-                     SSX3_BUILD_NAME " version: point it at the files of a " SSX3_BUILD_NAME
-                     " disc (default.xbe and the data folder).", theirs);
+            const char *prog = e == 0x00181A22u ? "ssx3_recomp_ntsc.exe" : e == 0x00181AD2u ? "ssx3_recomp.exe" : NULL;
+            char msg[500];
+            if (prog)       /* a release has a program per version (run_other_build): it is not here */
+                snprintf(msg, sizeof msg, "This copy of SSX 3 is %s.\n\nThe program for it, %s, is not in "
+                         "this folder: unzip the whole download again (this program plays the "
+                         SSX3_BUILD_NAME " version).", theirs, prog);
+            else
+                snprintf(msg, sizeof msg, "This copy of SSX 3 is another version than this download plays: "
+                         "it plays the PAL (European) and the NTSC-U (North American) disc.");
             log_msg(LOG_CRITICAL, "SYSTEM", "wrong disc: default.xbe is %s (entry %08X), this program plays "
                     SSX3_BUILD_NAME " only (docs/PORTS.md builds other versions from source)", theirs, e);
             session_end();

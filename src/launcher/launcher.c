@@ -207,10 +207,26 @@ static int check_game(const char *dir, char *msg, size_t n)
         return 0;
     }
     if ((entry ^ XBE_ENTRY_KEY_RETAIL) != VA(0x00181AD2) && (entry ^ XBE_ENTRY_KEY_DEBUG) != VA(0x00181AD2)) {
+        /* Another version of the disc (they share the title id). A release
+         * has one program per version: GAME_EXE hands over to the one for
+         * this disc when it is there (main.c run_other_build). */
         unsigned e = (unsigned)(entry ^ XBE_ENTRY_KEY_RETAIL);
-        snprintf(msg, n, "This is %s of SSX 3. This download only plays the " SSX3_BUILD_NAME " version.",
-                 e == 0x00181A22u ? "the NTSC-U (North American) version"
-                 : e == 0x00181AD2u ? "the PAL (European) version" : "another version");
+        const char *ver = e == 0x00181A22u ? "NTSC-U" : e == 0x00181AD2u ? "PAL" : NULL;
+        const char *other = e == 0x00181A22u ? "ssx3_recomp_ntsc.exe" : e == 0x00181AD2u ? "ssx3_recomp.exe" : NULL;
+        char op[MAX_PATH];
+        if (other && _stricmp(other, GAME_EXE)) {
+            snprintf(op, sizeof op, "%s\\%s", s_dir, other);
+            if (file_exists(op)) {
+                /* the other disc than the one this is developed on: say so */
+                snprintf(msg, n, "Found %s (%s, beta support: PAL is the best tested). Ready to play.", name, ver);
+                return 1;
+            }
+        }
+        if (other)
+            snprintf(msg, n, "This is the %s version of SSX 3, but %s is not next to the launcher: unzip the "
+                     "whole download again.", ver, other);
+        else
+            snprintf(msg, n, "This is another version of SSX 3 than this download plays (PAL and NTSC-U).");
         return 0;
     }
     snprintf(msg, n, "Found %s (" SSX3_BUILD_NAME "). Ready to play.", name);

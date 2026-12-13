@@ -9,9 +9,34 @@ address the code uses to another build's.
 | Build | Port file | Status |
 |---|---|---|
 | PAL | none (the source is PAL) | everything in the README |
-| NTSC-U | `analysis/ports/ntsc.json` | boots, menus, races and Conquer the Mountain on Linux (2026-10-25). Not tested on Windows. |
+| NTSC-U | `analysis/ports/ntsc.json` | boots, menus, races and Conquer the Mountain on Linux (2026-10-25) and on Windows (2026-12-13, see below). |
 
-The release zip is built from the PAL disc, so it plays PAL only. For NTSC-U, build from source.
+The Windows release zip has a program for each: `ssx3_recomp.exe` (PAL) and `ssx3_recomp_ntsc.exe` (NTSC-U). Either
+one, started on the other disc's files, starts its sibling with the same arguments and environment, waits and
+returns its exit code (`main.c` `run_other_build`), so `launcher.exe`, RecompLauncher and the scripts need not know
+which disc it is. On Linux and macOS a build still plays the one disc it was generated from.
+
+## The NTSC-U build of a release (Windows)
+
+The two builds never share generated code or a build directory:
+
+```text
+scripts/regen-ntsc.sh              # work/ntsc/gen (+ decomp, port); a private toolkit copy in work/ntsc/tk
+scripts/sync-windows.sh --ntsc     # C:\Code\Xbox\ssx3-recomp-ntsc: the same sources, work/ntsc/gen as src/recomp/gen
+C:\Code\Xbox\ssx3-recomp-ntsc\tools\build.bat
+tools\package.ps1                  # takes its ssx3_recomp.exe as ssx3_recomp_ntsc.exe (-PalOnly: without)
+```
+
+`regen-ntsc.sh` needs the NTSC-U `default.xbe` (`../SSX3-ntsc/`, or `XBE_NTSC=`). Run it (`lift` is enough) whenever
+`scripts/regen.sh` is: after adding or removing an override. `package.ps1` refuses two builds from different commits.
+For play and tests from the PAL tree, copy the exe to `build\ssx3_recomp_ntsc.exe` and set
+`RECOMP_GAME_DIR` to the NTSC-U files; `tools\live.ps1` follows the hand-over to the window.
+
+Code written after a port uses addresses the port does not map yet: `port.py` stops the regen and lists them.
+`tools/xbe_port/match.py PAL_XBE NTSC_XBE functions.json ADDR... --data ADDR...` finds each PAL function in the
+other build by its instructions with the addresses masked (exactly one hit = the function) and maps data addresses
+through the operands of the matched pairs. Write every game address in `src/` as `VA(0x...)`, also inside a
+struct (`VA(0x00371C98) + 8`): a bare `0x00371CA0u` is invisible to the port and silently wrong on NTSC-U.
 
 ## How it plugs in
 
@@ -60,7 +85,7 @@ There is no need for the PAL XBE. Everything known about PAL is in this repo.
    build's starts (fewest drift changes). Trust only long exact runs (the CRT: 138 functions at one drift). Isolated
    suggestions are coincidences: functions are dense and 16-byte aligned.
 4. `tools/xbe_port/worksheet.py` joins the two. Check every needed row by content against the new build:
-   `tools/xbe_port/dis.py XBE ADDR --func functions.json` disassembles with call targets named. What the source says
+   `tools/xbe_port/xdis.py XBE ADDR --func functions.json` disassembles with call targets named. What the source says
    about the function is the evidence: argument count, `ret N`, struct offsets, a quoted instruction, calls to
    functions already mapped. Map globals through the instructions that use them; data drift is not constant.
    The five XDK library sections share one drift (NTSC-U: -0x53E0).
@@ -110,6 +135,22 @@ that use the address, in functions matched that way. Vtables: also every entry's
 | `0x002FB500` | `0x002EF080` | `.data` start (section table; one `mov eax, imm` use agrees) |
 | `0x00298788` | `0x002919B0` | transport prompt vtable; 3 constructors store it, 25 of 25 entries have the same bodies |
 | `0x00367A98` | `0x00338D38` | boost cheat lock byte; 17 uses in 7 matched functions agree, drift as `0x00367F90` |
+
+Added 2026-12-13 for the Windows release build (AI rider, lens flare fix), with `match.py`: every function one exact
+hit, data by the operands of matched functions.
+
+| PAL | NTSC-U | What, and the evidence |
+|---|---|---|
+| `0x00011760`, `0x000118D0`, `0x00012B30`, `0x00018C20`, `0x000196E0`, `0x0001A330` | the same | rider / AI functions at drift 0, like `0x00011000`; `0x00011760` is 9 bytes (`fld [const]; ret 4`), same bytes at the same place |
+| `0x0001C430` | `0x0001C380` | Player GetInput; 2167 bytes |
+| `0x000217D0` | `0x00021740` | 13 bytes, one hit, between its neighbours' drifts |
+| `0x00035B30`, `0x00035CFD` | `0x00035AC0`, `0x00035C8D` | fork chooser and the return address in it (same bytes around it) |
+| `0x0004BF80` | `0x0004BF50` | 94 bytes |
+| `0x00146DC0` | `0x00146D10` | lens flare results; 397 bytes. Checked at run time: the planted-garbage test crashes at the same place without the fix |
+| `0x00282570` | `0x0027D190` | ComputerRider vtable; 2 uses |
+| `0x002FC738` | `0x002EF7A8` | computer rider skill table; 1 use (+4: 1 use, same drift) |
+| `0x00371C98` | `0x00342DA8` | path manager object; 29 uses (its fields at +8..+0x14) |
+| `0x003AA570` | `0x00379680` | renderer frame object; 138 uses |
 
 Not ported: `scripts/race_loop.sh` and the Windows test scripts in `tools/` still hold PAL vtables and a PAL poke
 address. Use `RECOMP_AUTONAV` on another build.

@@ -25,7 +25,12 @@ SECTIONS=(--text-only --extra-sections D3D,D3DX,XGRPH,DSOUND,XPP)
 # Which build the XBE is (tools/xbe_port/port.py): the hand-written code uses
 # PAL addresses, and a port file maps them to another build's. This writes
 # port_map.h, the seeds and the override file to scan, in the build's addresses.
-PORT="$HERE/work/port"
+PORT="${PORT_DIR:-$HERE/work/port}"
+# Where the outputs go: this tree for the build the source is kept in step
+# with (PAL); scripts/regen-ntsc.sh points them at work/ntsc/ so both builds'
+# generated code can exist side by side.
+GEN="${GEN_DIR:-$HERE/src/recomp/gen}"
+DECOMP="${DECOMP_DIR:-$HERE/decomp}"
 VARIANT="$("$PY" -I "$HERE/tools/xbe_port/port.py" "$XBE" "$HERE" "$PORT")"
 echo "build: $VARIANT"
 # Entry points only reached through function pointers, measured at runtime
@@ -46,14 +51,14 @@ if [ "${1:-all}" = all ]; then
         "$PY" tools/ghidra_naming/merge_names.py --names-json "$HERE/analysis/ghidra_names.json" --apply
     fi
     # tools.split ignores names in functions.json; split_named.py does not.
-    "$PY" "$HERE/tools/split_named.py" --xboxrecomp "$TK" "$XBE" --out "$HERE/decomp" "${SECTIONS[@]}" "${SEEDS[@]}"
+    "$PY" "$HERE/tools/split_named.py" --xboxrecomp "$TK" "$XBE" --out "$DECOMP" "${SECTIONS[@]}" "${SEEDS[@]}"
 fi
 "$PY" -m tools.recomp "$XBE" --all --split 250 --game-name "SSX 3" \
-    --gen-dir "$HERE/src/recomp/gen" \
+    --gen-dir "$GEN" \
     --exclude-manual "$PORT/ssx3_overrides.c" \
     --entry-stubs --back-edge-yield
-cp "$PORT/port_map.h" "$HERE/src/recomp/gen/port_map.h"
+cp "$PORT/port_map.h" "$GEN/port_map.h"
 # Stores through MEMn become explicit STn(addr, value): the wasm build checks
 # device addresses on every access and needs MEMn to be an rvalue (see the
 # script). Same meaning natively.
-python3 "$HERE/tools/explicit_stores.py" "$HERE"/src/recomp/gen/*.c
+python3 "$HERE/tools/explicit_stores.py" "$GEN"/*.c

@@ -1,4 +1,6 @@
-# Release folder + zip for players: launcher.exe, ssx3_recomp.exe, LICENSE,
+# Release folder + zip for players: launcher.exe, ssx3_recomp.exe (PAL),
+# ssx3_recomp_ntsc.exe (NTSC-U, from the build in ..\ssx3-recomp-ntsc: see
+# docs\PORTS.md; -PalOnly leaves it out), LICENSE,
 # keys.example.ini, recomplauncher.json (for RecompLauncher), a short README
 # and hd-textures\ (Bl4ckH4nd's HD texture pack with its map, ~370 MB) -- no
 # game files (the player points the launcher at their own SSX 3 rip). Build
@@ -6,7 +8,8 @@
 #   powershell -File tools\package.ps1 [-Out dist] [-Name SSX3-recomp] [-Diag]
 # -Diag adds play_diag.bat (the launcher with frame-timing diagnostics on),
 # and ssx3_recomp.pdb when the build has one (docs\PACING.md).
-param([string]$Out = "dist", [string]$Name = "SSX3-recomp", [switch]$Diag)
+param([string]$Out = "dist", [string]$Name = "SSX3-recomp", [switch]$Diag, [switch]$PalOnly,
+      [string]$NtscTree = "")
 $root = Split-Path -Parent $PSScriptRoot
 $dir = Join-Path (Join-Path $root $Out) $Name
 foreach ($f in @("build\launcher.exe", "build\ssx3_recomp.exe")) {
@@ -16,6 +19,18 @@ Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 Copy-Item (Join-Path $root "build\launcher.exe") $dir
 Copy-Item (Join-Path $root "build\ssx3_recomp.exe") $dir
+if (-not $PalOnly) {
+    # The NTSC-U program: ssx3_recomp.exe hands over to it for an NTSC-U disc.
+    if (-not $NtscTree) { $NtscTree = Join-Path (Split-Path -Parent $root) "ssx3-recomp-ntsc" }
+    $ntsc = Join-Path $NtscTree "build\ssx3_recomp.exe"
+    if (-not (Test-Path $ntsc)) {
+        throw "$ntsc missing: scripts/regen-ntsc.sh, scripts/sync-windows.sh --ntsc and its tools\build.bat (docs\PORTS.md), or -PalOnly"
+    }
+    $v1 = Get-Content (Join-Path $root "BUILD_INFO") -TotalCount 1 -ErrorAction SilentlyContinue
+    $v2 = Get-Content (Join-Path $NtscTree "BUILD_INFO") -TotalCount 1 -ErrorAction SilentlyContinue
+    if ($v1 -ne $v2) { throw "the NTSC-U build is $v2 and this one $v1: sync and build both from the same commit" }
+    Copy-Item $ntsc (Join-Path $dir "ssx3_recomp_ntsc.exe")
+}
 Copy-Item (Join-Path $root "keys.example.ini") $dir
 # RecompLauncher reads it at the top of the release, next to the exes (issue #43)
 Copy-Item (Join-Path $root "recomplauncher.json") $dir

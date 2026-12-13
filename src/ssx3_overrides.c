@@ -3250,6 +3250,6 @@ void sub_00012B30(void)
         g_eax = eax; g_ecx = ecx; g_edx = edx;
     }
     log_msg(LOG_DEBUG, "AIPATH", "path set section 0x%02X variant %u: %s (mode %u, sub-mode %u; %u AI paths, "
-            "%u track paths)", sec & 0xFF, var, (g_eax & 0xFF) ? "loaded" : "skipped", MEM8(0x00367F90u),
-            MEM8(0x00367F92u), MEM32(0x00371CA0u), MEM32(0x00371CA8u));
+            "%u track paths)", sec & 0xFF, var, (g_eax & 0xFF) ? "loaded" : "skipped", MEM8(VA(0x00367F90)),
+            MEM8(VA(0x00367F90) + 2), MEM32(VA(0x00371C98) + 0x08), MEM32(VA(0x00371C98) + 0x10));
 }

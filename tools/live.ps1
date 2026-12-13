@@ -31,6 +31,19 @@ function Get-Game {
     Get-Process -Id $id -ErrorAction SilentlyContinue
 }
 
+# The process with the game's window: the one started, or -- for a disc of
+# the other version -- the program it handed over to (its child; main.c
+# run_other_build). Stopping the started one stops both.
+function Get-Shown($g) {
+    if (-not $g) { return $null }
+    $g.Refresh()
+    if ($g.MainWindowHandle -ne [IntPtr]::Zero) { return $g }
+    $kid = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($g.Id)" -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -like "ssx3_recomp*" } | Select-Object -First 1
+    if ($kid) { $c = Get-Process -Id $kid.ProcessId -ErrorAction SilentlyContinue; if ($c) { return $c } }
+    $g
+}
+
 switch ($Cmd) {
     "start" {
         $g = Get-Game; if ($g) { Stop-Process -Id $g.Id -Force; Start-Sleep -Milliseconds 500 }
@@ -110,7 +123,7 @@ public static class LiveWin {
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
 }
 "@
-        $g.Refresh()
+        $g = Get-Shown $g
         $h = $g.MainWindowHandle
         if ($h -eq [IntPtr]::Zero) { "no window yet"; exit 1 }
         # From inside the game (RECOMP_SNAP_TRIGGER): the frame being shown,
@@ -151,7 +164,7 @@ public static class LiveKey {
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
 }
 "@
-        $g.Refresh()
+        $g = Get-Shown $g
         $h = $g.MainWindowHandle
         $vk = [int]$Key
         [void][LiveKey]::PostMessage($h, 0x0100, [IntPtr]$vk, [IntPtr]1)
@@ -173,7 +186,7 @@ public static class LiveKey {
         # summary), killed only if it is still there after 10 s
         $g = Get-Game
         if (-not $g) { "not running"; break }
-        [void]$g.CloseMainWindow()
+        [void](Get-Shown $g).CloseMainWindow()
         if ($g.WaitForExit(10000)) { "closed" } else { Stop-Process -Id $g.Id -Force; "close timed out: stopped" }
         Remove-Item $pidFile -ErrorAction SilentlyContinue
     }

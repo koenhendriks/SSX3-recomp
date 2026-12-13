@@ -6,8 +6,8 @@
   "inputs": [
     {
       "id": "game",
-      "label": "Your SSX 3 for the original Xbox, PAL (Europe) release: the folder with default.xbe and the data folder.",
-      "help": "The files from your own disc, extracted (title id 4541003C). The NTSC-U (USA) disc isn't played by this download.",
+      "label": "Your SSX 3 for the original Xbox, PAL (Europe) recommended: the folder with default.xbe and the data folder. NTSC-U (North America) support is in beta.",
+      "help": "The files from your own disc, extracted (title id 4541003C). For the best experience use the PAL (European) version: it is the one this port is developed and tested on. The NTSC-U (North American) version also plays, but its support is in beta and may have problems the PAL version does not.",
       "formats": [{ "type": "folder" }],
       "check": { "file": "default.xbe" }
     }
@@ -25,7 +25,7 @@
   },
   "exit_codes": {
     "2": "default.xbe could not be read. Pick the folder with your SSX 3 files again: it needs default.xbe and the data folder.",
-    "3": "This copy of SSX 3 is not the PAL (European) version. This download only plays the PAL disc; the NTSC-U (North American) disc is not supported by it."
+    "3": "This copy of SSX 3 is not a version this download plays. It plays the PAL (European) disc and, in beta, the NTSC-U (North American) disc."
   },
   "system": {
     "windows": { "version": "10", "graphics": { "vulkan": "1.3" } }

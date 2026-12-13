@@ -1,7 +1,7 @@
 """Disassemble an XBE at a virtual address, for checking a ported address by eye.
 
-    python dis.py XBE ADDR [COUNT]              # COUNT instructions (default 40)
-    python dis.py XBE ADDR --func FUNCTIONS     # the whole detected function
+    python xdis.py XBE ADDR [COUNT]              # COUNT instructions (default 40)
+    python xdis.py XBE ADDR --func FUNCTIONS     # the whole detected function
 
 Needs capstone (the toolkit's .venv has it). Calls and jumps to a detected
 function start are shown with that function's name.

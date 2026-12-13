@@ -44,7 +44,7 @@ extern void sub_000217D0(void);                   /* rider state (on the base) *
 
 #define AIR_RIDERS 8
 #define AIR_SHADOW_SIZE 0x1000                    /* > 0xFB4, the AI's fields */
-#define AIR_VTABLE      0x00282570u               /* ComputerRider's own vtable */
+#define AIR_VTABLE      VA(0x00282570)              /* ComputerRider's own vtable */
 
 extern int ssx3_InGameMenuUp(void);               /* ssx3_overrides.c */
 extern volatile int g_ssx3_event_entries;         /* game_state.c */
@@ -206,8 +206,8 @@ static int shadow_bind(uint32_t base)
     ST32(s_shadow, AIR_VTABLE);
     ST32(s_shadow + 0x28, vbt);
     guest_thiscall0(sub_000196E0, s_shadow);
-    ST32(s_shadow + 0xE78, MEM32(0x002FC738u));    /* skill of computer rider index 1 */
-    ST32(s_shadow + 0xE7C, MEM32(0x002FC73Cu));
+    ST32(s_shadow + 0xE78, MEM32(VA(0x002FC738)));    /* skill of computer rider index 1 */
+    ST32(s_shadow + 0xE7C, MEM32(VA(0x002FC738) + 4));
     s_shadow_base = base;
     log_msg(LOG_INFO, "AIPILOT", "player 1 rides on the computer-rider AI (shadow %08X -> rider %08X, "
             "skill %.0f / %.1f, speed scale %.2f)", s_shadow, base, MEMF(s_shadow + 0xE78),
@@ -358,7 +358,7 @@ uint32_t ssx3_AiPilotForkThis(uint32_t base)
  * pilot rides; every other use of the flag stays as it is. */
 int ssx3_AiPilotForkAsk(uint32_t base, uint32_t ret_va)
 {
-    return ret_va == 0x00035CFDu && ssx3_AiPilotForkThis(base) != 0;
+    return ret_va == VA(0x00035CFD) && ssx3_AiPilotForkThis(base) != 0;
 }
 
 /* ---- Path continuation past a dead end (docs/ai-path-notes.md) ----
@@ -379,8 +379,9 @@ int ssx3_AiPilotForkAsk(uint32_t base, uint32_t ret_va)
  * distance as the game measures it (|la - point ahead|^2 + |pos - nearest|^2,
  * simplified to the distance of la and pos to the path), then the game's
  * own switch: a78 = path, [a7c+0x14] = -1 (the frame's update projects). */
-#define PATH_MGR_N   0x00371CA0u
-#define PATH_MGR_ARR 0x00371CA4u
+/* the path manager object (0x00371C98): +8 count, +0xC array, +0x10 / +0x14 the track paths */
+#define PATH_MGR_N   (VA(0x00371C98) + 0x08)
+#define PATH_MGR_ARR (VA(0x00371C98) + 0x0C)
 #define PATH_SIZE    0x40u
 
 static float path_len(uint32_t p)
@@ -521,7 +522,7 @@ void ssx3_AiPilotPathCheck(uint32_t base, uint32_t before)
      * AI path passing closest to that point is the continuation -- not just
      * the nearest line, which can be another event's (a halfpipe's). */
     {
-        uint32_t tr = MEM32(base + 0xA74), tn = MEM32(0x00371CA8u), ta = MEM32(0x00371CACu);
+        uint32_t tr = MEM32(base + 0xA74), tn = MEM32(VA(0x00371C98) + 0x10), ta = MEM32(VA(0x00371C98) + 0x14);
         if (tr && ta && tr >= ta && tr < ta + tn * 0x3Cu) {
             float tal, td2;
             path_project(tr, pos, &tal, &td2);
