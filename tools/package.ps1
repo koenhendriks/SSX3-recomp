@@ -28,7 +28,7 @@ if (-not $PalOnly) {
     }
     $v1 = Get-Content (Join-Path $root "BUILD_INFO") -TotalCount 1 -ErrorAction SilentlyContinue
     $v2 = Get-Content (Join-Path $NtscTree "BUILD_INFO") -TotalCount 1 -ErrorAction SilentlyContinue
-    if ($v1 -ne $v2) { throw "the NTSC-U build is $v2 and this one $v1: sync and build both from the same commit" }
+    if ($v1 -ne $v2) { throw "the NTSC-U build is ${v2} and this one ${v1}: sync and build both from the same commit" }
     Copy-Item $ntsc (Join-Path $dir "ssx3_recomp_ntsc.exe")
 }
 Copy-Item (Join-Path $root "keys.example.ini") $dir
