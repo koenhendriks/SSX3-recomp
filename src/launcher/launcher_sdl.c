@@ -340,8 +340,8 @@ static int check_game(const char *dir, char *msg, size_t n)
                      *name ? name : "another game", id);
             ok = 0;
         } else if (!is_this_build(entry)) {
-            snprintf(msg, n, "This is another build of SSX 3 than this program was made for (" SSX3_BUILD_NAME
-                     "). Build it from source for your copy: docs/PORTS.md.");
+            snprintf(msg, n, "This copy of SSX 3 is another version than this program plays (" SSX3_BUILD_NAME
+                     " only; the PAL and NTSC-U discs differ). Yours can be built from source: docs/PORTS.md.");
             ok = 0;
         } else {
             snprintf(msg, n, "Found %s (" SSX3_BUILD_NAME ") disc image, %d files. Ready to play.", name,
@@ -374,8 +374,8 @@ static int check_game(const char *dir, char *msg, size_t n)
         return 0;
     }
     if (!is_this_build(entry)) {
-        snprintf(msg, n, "This is another build of SSX 3 than this program was made for (" SSX3_BUILD_NAME
-                 "). Build it from source for your copy: docs/PORTS.md.");
+        snprintf(msg, n, "This copy of SSX 3 is another version than this program plays (" SSX3_BUILD_NAME
+                 " only; the PAL and NTSC-U discs differ). Yours can be built from source: docs/PORTS.md.");
         return 0;
     }
     snprintf(msg, n, "Found %s (" SSX3_BUILD_NAME "). Ready to play.", name);

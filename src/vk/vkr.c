@@ -1129,15 +1129,29 @@ VkrContext *vkr_create(void)
     ii.pApplicationInfo = &app;
     if (vkCreateInstance(&ii, NULL, &c->inst) != VK_SUCCESS) goto fail;
     if (vkEnumeratePhysicalDevices(c->inst, &n, devs) < 0 || !n) goto fail;
-    /* Prefer a real GPU over llvmpipe. */
+    /* A discrete GPU first, then an integrated one, then whatever there is
+     * (llvmpipe). The first real GPU listed used to win: on a laptop with
+     * both that can be the integrated chip. RECOMP_VK_DEVICE=<n> picks the
+     * n-th listed (0-based); each one is logged when there are several. */
     c->phys = devs[0];
-    for (i = 0; i < n; i++) {
-        VkPhysicalDeviceProperties p;
-        vkGetPhysicalDeviceProperties(devs[i], &p);
-        if (p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
-            || p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) {
-            c->phys = devs[i];
-            break;
+    {
+        const char *want = getenv("RECOMP_VK_DEVICE");
+        int best = 0, pick = want && *want ? atoi(want) : -1;
+        for (i = 0; i < n; i++) {
+            VkPhysicalDeviceProperties p;
+            int rank;
+            vkGetPhysicalDeviceProperties(devs[i], &p);
+            rank = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 2
+                 : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 1 : 0;
+            if (n > 1)
+                fprintf(stderr, "[VKR] graphics device %u of %u: %s (%s)\n", i, n, p.deviceName,
+                        rank == 2 ? "discrete" : rank == 1 ? "integrated" : "other");
+            if ((int)i == pick)
+                rank = 3;
+            if (rank > best) {
+                best = rank;
+                c->phys = devs[i];
+            }
         }
     }
     {

@@ -23,6 +23,10 @@
       "RECOMP_MODS_DIR": "{install}/mods"
     }
   },
+  "exit_codes": {
+    "2": "default.xbe could not be read. Pick the folder with your SSX 3 files again: it needs default.xbe and the data folder.",
+    "3": "This copy of SSX 3 is not the PAL (European) version. This download only plays the PAL disc; the NTSC-U (North American) disc is not supported by it."
+  },
   "system": {
     "windows": { "version": "10", "graphics": { "vulkan": "1.3" } }
   },

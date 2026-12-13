@@ -50,7 +50,9 @@ play.
 Under RecompLauncher everything the game writes goes in the install's
 `recompdata\` folder: saves in `recompdata\saves\UDATA`, the emulated hard
 disk in `recompdata\system`, logs in `recompdata\logs` (the Saves and Logs
-buttons open them). Saves from `launcher.exe` (`%LOCALAPPDATA%\xboxrecomp\UDATA`,
+buttons open them; there the session log is named `ssx3_<time>.log`, so a
+report sent from RecompLauncher carries it). A copy of SSX 3 that is not the
+PAL version is refused with a message saying which version it is. Saves from `launcher.exe` (`%LOCALAPPDATA%\xboxrecomp\UDATA`,
 or `game\UDATA` from older versions) are not moved: copy the `UDATA` folder
 into the Saves folder once. Controls (`keys.ini`, set in `launcher.exe`'s
 Controls window) and asset mods (`mods\`, Open Mods Folder) are read from the

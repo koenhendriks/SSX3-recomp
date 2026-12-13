@@ -154,6 +154,25 @@ extern void xbe_entry_point(void);
 /* The end of the session log: the summary (journal.c), written out before
  * the process goes -- from the toolkit's exits (xbox_before_exit) and the
  * crash report. Once: a crash report can follow an exit's summary. */
+/* Exit codes with a message for the player in recomplauncher.json
+ * ("exit_codes"); a plain 1 stays "it failed". */
+#define SSX3_EXIT_NO_XBE     2
+#define SSX3_EXIT_WRONG_DISC 3
+
+static int under_recomplauncher(void)
+{
+    const char *a = getenv("RECOMPLAUNCHER"), *b = getenv("RECOMPLAUNCHER_DATA");
+    return (a && *a && *a != '0') || (b && *b);
+}
+
+#ifdef _WIN32
+/* Laptops with two graphics chips: ask the NVIDIA / AMD driver for the fast
+ * one (the documented exports; without them a game the driver does not know
+ * runs on the integrated chip). */
+__declspec(dllexport) DWORD NvOptimusEnablement = 0x00000001;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+#endif
+
 static void session_end(void)
 {
     static volatile int done;
@@ -1168,12 +1187,18 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
                 snprintf(s_logs_dir, sizeof s_logs_dir, "%s", logp);
                 /* the last 20 sessions and 10 crash dumps (with this one) */
                 logs_prune("ssx3_*_stderr.txt", 19);
+                logs_prune("ssx3_*.log", 19);
                 logs_prune("crash_*.dmp", 9);
                 logs_prune("mark_*.png", 30);
                 logs_prune("mark_*.bmp", 30);  /* marks from before v0.2.6 */
                 GetLocalTime(&st);
+                /* Under RecompLauncher the session log is a .log: its player
+                 * reports attach "the newest .log" of the logs folder, and
+                 * with our _stderr.txt name they carried only the toolkit's
+                 * xbox_kernel.log (7 reports, 2026-12-13: none had this log). */
                 snprintf(logp + strlen(logp), sizeof logp - strlen(logp),
-                         "\\ssx3_%04u%02u%02u-%02u%02u%02u_stderr.txt", st.wYear, st.wMonth,
+                         rl && *rl ? "\\ssx3_%04u%02u%02u-%02u%02u%02u.log"
+                                   : "\\ssx3_%04u%02u%02u-%02u%02u%02u_stderr.txt", st.wYear, st.wMonth,
                          st.wDay, st.wHour, st.wMinute, st.wSecond);
                 if (freopen(logp, "w", stderr))
                     setvbuf(stderr, NULL, _IONBF, 0);
@@ -1200,8 +1225,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 
     }
     if (!load_xbe(s_game_xbe, &xbe_data, &xbe_size)) {
-        MessageBoxA(NULL, "default.xbe could not be read.", "SSX 3", MB_ICONERROR);
-        return 1;
+        log_msg(LOG_CRITICAL, "SYSTEM", "default.xbe could not be read (%s)", s_game_xbe);
+        session_end();
+        if (!under_recomplauncher())    /* it shows exit code 2's message (recomplauncher.json) */
+            MessageBoxA(NULL, "default.xbe could not be read.", "SSX 3", MB_ICONERROR);
+        return SSX3_EXIT_NO_XBE;
     }
     printf("XBE loaded: %zu bytes\n", xbe_size);
     journal_session_header(xbe_data, xbe_size, s_game_dir);
@@ -1215,13 +1243,25 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         if (xbe_size >= 0x12C)
             memcpy(&ent, (const uint8_t *)xbe_data + 0x128, 4);
         if ((ent ^ 0xA8FC57ABu) != YOUR_GAME_ENTRY_POINT && (ent ^ 0x94859D4Bu) != YOUR_GAME_ENTRY_POINT) {
-            log_msg(LOG_CRITICAL, "SYSTEM", "default.xbe is another build of SSX 3 than this program (%s): "
-                    "run scripts/regen for it (docs/PORTS.md)", SSX3_BUILD_NAME);
-            MessageBoxA(NULL, "This default.xbe is another build of SSX 3 than this program was made for ("
-                        SSX3_BUILD_NAME ").\nRun scripts/regen for it (docs/PORTS.md).",
-                        "Recomp", MB_ICONERROR);
+            /* Most "won't run" reports were this (4 of 6, 2026-12-13): the
+             * NTSC-U disc with the PAL download. Before v0.2.11 the game
+             * just closed after 0.4 s. Say which disc it is, in the
+             * player's words. */
+            uint32_t e = ent ^ 0xA8FC57ABu;
+            const char *theirs = e == 0x00181A22u ? "the NTSC-U (North American) version"
+                               : e == 0x00181AD2u ? "the PAL (European) version"
+                               : "another version";
+            char msg[400];
+            snprintf(msg, sizeof msg, "This copy of SSX 3 is %s.\n\nThis download only plays the "
+                     SSX3_BUILD_NAME " version: point it at the files of a " SSX3_BUILD_NAME
+                     " disc (default.xbe and the data folder).", theirs);
+            log_msg(LOG_CRITICAL, "SYSTEM", "wrong disc: default.xbe is %s (entry %08X), this program plays "
+                    SSX3_BUILD_NAME " only (docs/PORTS.md builds other versions from source)", theirs, e);
+            session_end();
+            if (!under_recomplauncher())    /* it shows exit code 3's message (recomplauncher.json) */
+                MessageBoxA(NULL, msg, "SSX 3", MB_ICONERROR);
             free(xbe_data);
-            return 1;
+            return SSX3_EXIT_WRONG_DISC;
         }
     }
 

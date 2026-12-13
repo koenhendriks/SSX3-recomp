@@ -207,8 +207,10 @@ static int check_game(const char *dir, char *msg, size_t n)
         return 0;
     }
     if ((entry ^ XBE_ENTRY_KEY_RETAIL) != VA(0x00181AD2) && (entry ^ XBE_ENTRY_KEY_DEBUG) != VA(0x00181AD2)) {
-        snprintf(msg, n, "This is another build of SSX 3 than this program was made for (" SSX3_BUILD_NAME
-                 "). Build it from source for your copy: docs/PORTS.md.");
+        unsigned e = (unsigned)(entry ^ XBE_ENTRY_KEY_RETAIL);
+        snprintf(msg, n, "This is %s of SSX 3. This download only plays the " SSX3_BUILD_NAME " version.",
+                 e == 0x00181A22u ? "the NTSC-U (North American) version"
+                 : e == 0x00181AD2u ? "the PAL (European) version" : "another version");
         return 0;
     }
     snprintf(msg, n, "Found %s (" SSX3_BUILD_NAME "). Ready to play.", name);

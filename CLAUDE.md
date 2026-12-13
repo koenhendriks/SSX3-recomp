@@ -1072,6 +1072,30 @@ All env defaults are set in `src/main.c` only when unset, so a run can override 
   `RECOMP_<NAME>=<value>` arguments (main.c args_to_env). launcher.exe skips
   its update check when RECOMPLAUNCHER is set. Keep the file's settings in
   step with launcher.c when one is added or renamed.
+- PLAYER REPORTS (2026-12-13, the owner's export of 7 RecompLauncher /
+  website reports, v0.2.7-v0.2.11; kept outside the repo, C:\Code\Xbox\reports):
+  * 4 of 6 "won't run" were the NTSC-U disc with the PAL download: before
+    v0.2.11 the exe closed silently after ~0.4 s (first game code runs wild,
+    "[ICALL] Failed to resolve"). Proven by running the v0.2.10 exe on the
+    NTSC-U files: its xbox_kernel.log is the players' line for line (init,
+    ready, Path init, "shutting down", nothing else). PAL default.xbe:
+    3,428,352 bytes, cert version 2, entry 0x00181AD2; NTSC-U: 3,235,840,
+    version 1, entry 0x00181A22 -- same title id. Now: the exe and launcher
+    name the version found, and the exe exits with 3 (2 = default.xbe
+    unreadable), which recomplauncher.json "exit_codes" turns into a message
+    (no MessageBox under RecompLauncher).
+  * RecompLauncher attaches "the newest .log" of folders.logs to a report;
+    our session log was ssx3_<time>_stderr.txt, so every report carried only
+    the toolkit's xbox_kernel.log (written to the cwd; useless beyond "did it
+    boot"). Under RecompLauncher (RECOMPLAUNCHER_DATA) the session log is now
+    ssx3_<time>.log.
+  * "vkCmdPushDescriptorSet entry point not found" (v0.2.7, an older Vulkan
+    loader): fixed in v0.2.10 (the function comes from the device).
+  * Laptops with two graphics chips: the Vulkan device was the first real
+    GPU listed (may be the integrated one) and the exe did not ask for the
+    fast one. Now discrete first (RECOMP_VK_DEVICE=<n> overrides; several
+    devices are logged) and the exe exports NvOptimusEnablement /
+    AmdPowerXpressRequestHighPerformance. Not tested on such a laptop.
 - CONTROL REMAPPING (2026-12-02): launcher Controls... window (launcher.c
   controls_*: click a box, press a key or a controller button / trigger /
   stick direction; click again = unbound) writes keys.ini next to the game.
