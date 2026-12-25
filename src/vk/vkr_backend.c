@@ -2149,6 +2149,9 @@ typedef struct {
     float depth;
     size_t in, prog, consts, idx;        /* offsets into the arena */
     uint64_t key;                        /* matching with the previous frame (5c) */
+    uint64_t shape;                      /* the mesh itself: hf_shape() of the inputs */
+    uint32_t posin;                      /* input slots the program's position is made from */
+    uint32_t vary;                       /* input slots that differ from vertex to vertex */
     int is2d;                            /* HUD / menus (w == 1): never blended (digits morph) */
 } HfOp;
 /* Two recordings: [s_hf_cur] this game frame's, the other the previous
@@ -2216,72 +2219,284 @@ static HfOp *hf_op(void)
 static int be_clear(const Nv2aTarget *t, uint32_t flags, uint32_t argb, float depth);
 static int pick_target(const Nv2aTarget *t, int *offscreen);
 
-/* Each draw of this frame paired with the previous frame's (the k-th with
- * a key with the k-th with that key): s_hf_match[i] = its index there, -1
- * none. */
+/* What a draw's mesh is, apart from where it stands: a hash of the vertex
+ * inputs that differ from vertex to vertex (positions, normals, texture
+ * coordinates...). An input that is the same on every vertex is a per-draw
+ * value (the world transform rides in a2..a5 that way) and is left out: it
+ * changes from frame to frame. Two draws with the same key and the same
+ * shape are the same mesh, or instances of it; the same key alone is not
+ * enough -- the terrain's pieces share program, counts and textures.
+ * Up to 32 vertices, evenly spread (a frame's inputs are ~10 MB; the key
+ * already holds the counts). *varying: the slots that differ, on those. */
+enum { HF_SHAPE_VERTS = 32, HF_DIFF_VERTS = 16 };
+
+static uint64_t hf_shape(const float *in, uint32_t n, uint32_t nin, uint32_t *varying)
+{
+    uint64_t h[16], shape = 1469598103934665603ull;
+    uint32_t vary = 0, k, at, stride, ns = n < HF_SHAPE_VERTS ? n : HF_SHAPE_VERTS;
+    if (!nin) nin = 1;
+    stride = nin * 4;
+    if (nin > 16) nin = 16;                     /* the NV2A has 16 inputs */
+    for (at = 0; at < nin; at++) h[at] = 1469598103934665603ull;
+    for (k = 0; k < ns; k++) {
+        const float *x = in + (size_t)((uint64_t)k * n / ns) * stride;
+        for (at = 0; at < nin; at++) {
+            uint64_t w[2], f[2];
+            memcpy(w, x + at * 4, 16);
+            memcpy(f, in + at * 4, 16);
+            if ((w[0] ^ f[0]) | (w[1] ^ f[1])) vary |= 1u << at;
+            h[at] = (h[at] ^ w[0]) * 1099511628211ull;
+            h[at] = (h[at] ^ (h[at] >> 29) ^ w[1]) * 1099511628211ull;
+        }
+    }
+    for (at = 0; at < nin; at++)
+        if (vary & (1u << at))
+            shape = (shape ^ (shape >> 31) ^ h[at] ^ at) * 1099511628211ull;
+    *varying = vary;
+    return shape ^ vary;
+}
+
+/* The input slots a vertex program's output position depends on (bit per
+ * slot of the packed inputs): the mesh's positions, and whatever moves them
+ * (a transform in vertex attributes, blend weights). Colours, normals and
+ * texture coordinates are not among them. NV2A programs run straight through
+ * (no branches), so one pass over the exported instructions (the layout in
+ * nv2a_vsh_interp.h) is exact per register; components are not told apart. */
+static uint32_t hf_pos_inputs(const uint32_t *ins, uint32_t nins, uint32_t hash)
+{
+    static struct { uint32_t hash, nins, mask; } memo[64];
+    static const uint8_t mac_b[16] = { 0, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0 };  /* MUL MAD DP3 DPH DP4 DST MIN MAX SLT SGE */
+    uint32_t dep[13], a0 = 0, q, s, slot = hash & 63;
+    if (memo[slot].nins == nins && memo[slot].hash == hash && nins)
+        return memo[slot].mask;
+    memset(dep, 0, sizeof dep);
+    for (q = 0; q < nins; q++) {
+        const uint32_t *w = ins + (size_t)q * 8;
+        uint32_t mac = w[0] & 15, ilu = w[0] >> 4 & 15, mac_mask = w[0] >> 8 & 15, ilu_mask = w[0] >> 12 & 15,
+                 tdst = w[0] >> 16 & 15, omask = w[0] >> 20 & 15, from_ilu = w[0] >> 24 & 1, to_out = w[0] >> 25 & 1,
+                 src[3], md, id;
+        for (s = 0; s < 3; s++) {
+            uint32_t x = w[2 + s], mux = x & 3, reg = x >> 2 & 15;
+            src[s] = mux == 1 ? (reg <= 12 ? dep[reg] : 0) : mux == 2 ? 1u << (x >> 6 & 15)
+                   : mux == 3 && (x >> 11 & 1) ? a0 : 0;
+        }
+        md = mac ? src[0] | (mac_b[mac] ? src[1] : 0) | (mac == 3 || mac == 4 ? src[2] : 0) : 0;   /* ADD, MAD: c */
+        id = ilu ? src[2] : 0;
+        if (mac == 13) a0 = md;                                  /* ARL */
+        if (mac && mac != 13 && mac_mask && tdst <= 12)
+            dep[tdst] = (mac_mask == 15 ? 0 : dep[tdst]) | md;
+        if (ilu && ilu_mask) {
+            uint32_t it = mac ? 1u : tdst;                       /* beside a MAC the ILU writes R1 */
+            if (it <= 12) dep[it] = (ilu_mask == 15 ? 0 : dep[it]) | id;
+        }
+        if (omask && to_out && w[1] == 0)                        /* oPos */
+            dep[12] = (omask == 15 ? 0 : dep[12]) | (from_ilu ? id : md);
+        if (w[0] >> 26 & 1) break;                               /* final */
+    }
+    memo[slot].hash = hash; memo[slot].nins = nins; memo[slot].mask = dep[12];
+    return dep[12];
+}
+
+/* How unlike two draws' meshes are (same key, so same counts and layout),
+ * for meshes that are not identical: 0 = the same, up to 1 = one mesh a
+ * frame on, above 1 = another mesh. Per input that varies over the mesh:
+ *  - a position input (posin, hf_pos_inputs): the two with their common
+ *    shift taken out may differ by 0.15 of the mesh's own spread (a mesh
+ *    animated on the CPU), and the shift itself may be up to that spread (a
+ *    mesh in world space that moves: snow spray behind a rider) -- another
+ *    piece of terrain is a piece's width away and shaped differently;
+ *  - any other input (colours, normals, texture coordinates: blending them
+ *    cannot move a vertex): 0.25 of its spread plus its size, which lets
+ *    lighting and scrolling coordinates through but not coordinates that
+ *    flip (the board trail's alternate every frame as it moves on a segment).
+ * Up to 16 vertices, evenly spread; stops at the first input above lim. */
+static float hf_mesh_diff(const float *a, const float *b, uint32_t n, uint32_t nin, uint32_t posin,
+                          uint32_t vary, float lim)
+{
+    uint32_t ns = n < HF_DIFF_VERTS ? n : HF_DIFF_VERTS, at, k;
+    float worst = 0.0f;
+    if (!nin) nin = 1;
+    for (at = 0; at < nin && at < 16; at++) {
+        float ma[4] = { 0, 0, 0, 0 }, sh[4] = { 0, 0, 0, 0 }, ext = 0, mag = 0, dif = 0, shift = 0, r;
+        int cc, pos = (int)(posin >> at & 1);
+        if (!(vary >> at & 1)) continue;
+        for (k = 0; k < ns; k++) {
+            size_t v = (size_t)((uint64_t)k * n / ns);
+            const float *x = a + (v * nin + at) * 4, *y = b + (v * nin + at) * 4;
+            for (cc = 0; cc < 4; cc++) { ma[cc] += x[cc]; sh[cc] += x[cc] - y[cc]; }
+        }
+        for (cc = 0; cc < 4; cc++) {
+            ma[cc] /= (float)ns; sh[cc] /= (float)ns;
+            if (!pos) sh[cc] = 0;
+            shift += fabsf(sh[cc]) * (float)ns;
+        }
+        for (k = 0; k < ns; k++) {
+            size_t v = (size_t)((uint64_t)k * n / ns);
+            const float *x = a + (v * nin + at) * 4, *y = b + (v * nin + at) * 4;
+            for (cc = 0; cc < 4; cc++) {
+                ext += fabsf(x[cc] - ma[cc]);
+                mag += fabsf(x[cc]);
+                dif += fabsf(x[cc] - y[cc] - sh[cc]);
+            }
+        }
+        if (pos) {
+            float q = dif / (0.15f * ext), sr = shift / ext;
+            r = ext > 0.0f ? (q > sr ? q : sr) : (dif > 0.0f || shift > 0.0f ? 3.0e38f : 0.0f);
+        } else
+            r = ext + mag > 0.0f ? dif / (0.25f * (ext + mag)) : 0.0f;
+        if (!(r <= lim)) return 3.0e38f;               /* also NaN */
+        if (r > worst) worst = r;
+    }
+    return worst;
+}
+
+typedef struct { float d; int i, j; } HfEdge;
+
+static int hf_edge_cmp(const void *x, const void *y)
+{
+    const HfEdge *a = (const HfEdge *)x, *b = (const HfEdge *)y;
+    if (a->d != b->d) return a->d < b->d ? -1 : 1;
+    if (a->i != b->i) return a->i < b->i ? -1 : 1;
+    return a->j < b->j ? -1 : a->j > b->j;
+}
+
+/* Each draw of this frame paired with the previous frame's draw of the same
+ * thing: s_hf_match[i] = its index there, -1 none.
+ * A pair is blended vertex by vertex, so it must be the same mesh:
+ *  1. same key and same shape (hf_shape): the mesh is identical; among the
+ *     instances of one mesh (trees, fence segments, which need not come in
+ *     the same order every frame) the closest vertex-0 inputs, i.e. the
+ *     closest transform;
+ *  2. what is left, same key only: meshes that are rebuilt every frame
+ *     (animated on the CPU, relit, scrolling texture coordinates), paired
+ *     by how alike the whole meshes are (hf_mesh_diff), and only when they
+ *     are one mesh a frame on (RECOMP_HF_MESH=<x> scales what passes for
+ *     that: default 1, 0 = identical meshes only).
+ * In both the closest pairs are taken first, over the whole frame: taking
+ * each draw's closest in draw order let a draw that is new this frame take
+ * another's partner, and every later draw with that key then paired with
+ * the wrong one -- the terrain's pieces share a key, so in-between images
+ * showed pieces blended half-way to their neighbours (slabs flashing in
+ * the ground whenever the set of visible pieces changed). */
 static int *s_hf_match;
 static int  s_hf_match_cap;
+static unsigned s_hf_st_ref;             /* [HFPAIR]: unpaired draws given a camera (hf_refs) */
 
 static void hf_pair(void)
 {
-    enum { HB = 16384 };
-    static int head[HB], *next, *cursor, ncap;
-    int np = s_hf_nopsv[s_hf_cur ^ 1], nc = s_hf_nopsv[s_hf_cur], i;
+    enum { HB = 16384, CAND = 256, CAND2 = 32 };
+    static int head[HB], *next, ncap, *used, ucap;
+    static HfEdge *edge;
+    static int ecap;
+    static float mesh_lim = -1.0f;
+    static int plog = -1;
+    static unsigned st_same, st_anim, st_rej, st_none, st_tot, st_edges, st_most;
+    static double st_t0;
+    int np = s_hf_nopsv[s_hf_cur ^ 1], nc = s_hf_nopsv[s_hf_cur], i, pass;
     const HfOp *pv = s_hf_opsv[s_hf_cur ^ 1], *cv = s_hf_opsv[s_hf_cur];
+    const uint8_t *pa = s_hf_arenav[s_hf_cur ^ 1], *ca = s_hf_arenav[s_hf_cur];
+    if (mesh_lim < 0.0f) {
+        const char *e = getenv("RECOMP_HF_MESH");
+        mesh_lim = e && *e ? (float)atof(e) : 1.0f;
+        plog = getenv("RECOMP_HF_PAIRLOG") != NULL;
+    }
     if (s_hf_match_cap < nc) {
         free(s_hf_match);
         s_hf_match = (int *)malloc((size_t)nc * sizeof(int));
         s_hf_match_cap = s_hf_match ? nc : 0;
         if (!s_hf_match) return;
     }
+    for (i = 0; i < nc; i++) s_hf_match[i] = -1;
     if (ncap < np) {
         free(next);
         next = (int *)malloc((size_t)np * sizeof(int));
         ncap = next ? np : 0;
     }
-    for (i = 0; i < HB; i++) head[i] = -1;
-    (void)cursor;
-    /* chains in reverse so the first occurrence is taken first */
-    for (i = np - 1; i >= 0 && next; i--) {
-        int b;
-        if (pv[i].op != HF_VSH) continue;
-        b = (int)(pv[i].key % HB);
-        next[i] = head[b];
-        head[b] = i;
+    if (ucap < np) {
+        free(used);
+        used = (int *)malloc((size_t)np * sizeof(int));
+        ucap = used ? np : 0;
     }
-    for (i = 0; i < nc; i++) {
-        /* Among the previous frame's unused draws with this key, the one
-         * whose vertex-0 inputs are closest (instances of one mesh -- trees,
-         * fence segments -- need not come in the same order every frame). */
-        int b, j, *link, *best_link = NULL, best = -1, seen = 0;
-        float best_d = 3.0e38f;
-        const float *a;
-        s_hf_match[i] = -1;
-        if (cv[i].op != HF_VSH || !next) continue;
-        a = (const float *)(s_hf_arenav[s_hf_cur] + cv[i].in);
-        b = (int)(cv[i].key % HB);
-        link = &head[b];
-        for (j = *link; j >= 0 && seen < 64; link = &next[j], j = *link) {
-            const float *q;
-            float d = 0.0f;
-            int z, m;
-            if (pv[j].key != cv[i].key || pv[j].n != cv[i].n || pv[j].nin != cv[i].nin)
-                continue;
-            seen++;
-            q = (const float *)(s_hf_arenav[s_hf_cur ^ 1] + pv[j].in);
+    if (!next || !used) return;
+    memset(used, 0, (size_t)np * sizeof(int));
+    for (pass = 0; pass < 2; pass++) {
+        int ne = 0, e;
+        for (i = 0; i < HB; i++) head[i] = -1;
+        /* chains in reverse so the first occurrence comes first */
+        for (i = np - 1; i >= 0; i--) {
+            int b;
+            if (pv[i].op != HF_VSH || used[i]) continue;
+            b = (int)((pass ? pv[i].key : pv[i].key ^ pv[i].shape) % HB);
+            next[i] = head[b];
+            head[b] = i;
+        }
+        for (i = 0; i < nc; i++) {
+            const float *a;
+            int b, j, seen = 0, m;
+            if (cv[i].op != HF_VSH || s_hf_match[i] >= 0) continue;
+            a = (const float *)(ca + cv[i].in);
             m = (int)(cv[i].nin ? cv[i].nin : 1) * 4;
-            for (z = 0; z < m; z++) {
-                float x = a[z] - q[z];
-                d += x * x;
+            b = (int)((pass ? cv[i].key : cv[i].key ^ cv[i].shape) % HB);
+            for (j = head[b]; j >= 0 && seen < (pass ? CAND2 : CAND); j = next[j]) {
+                const float *q;
+                float d = 0.0f;
+                int z;
+                if (pv[j].key != cv[i].key || pv[j].n != cv[i].n || pv[j].nin != cv[i].nin
+                    || (!pass && pv[j].shape != cv[i].shape))
+                    continue;
+                seen++;
+                q = (const float *)(pa + pv[j].in);
+                if (!pass) {
+                    for (z = 0; z < m; z++) {
+                        float x = a[z] - q[z];
+                        d += x * x;
+                    }
+                    if (!(d >= 0.0f)) d = 3.0e38f;      /* NaN last */
+                } else {
+                    d = hf_mesh_diff(a, q, cv[i].n, cv[i].nin, cv[i].posin, cv[i].vary | pv[j].vary, mesh_lim);
+                    if (!(d <= mesh_lim)) continue;
+                }
+                if (ne == ecap) {
+                    int nn = ecap ? ecap * 2 : 8192;
+                    HfEdge *t = (HfEdge *)realloc(edge, (size_t)nn * sizeof *t);
+                    if (!t) break;
+                    edge = t; ecap = nn;
+                }
+                edge[ne].d = d; edge[ne].i = i; edge[ne].j = j;
+                ne++;
             }
-            if (d < best_d) { best_d = d; best = j; best_link = link; }
-            if (d == 0.0f) break;
+            if ((unsigned)seen > st_most) st_most = (unsigned)seen;
         }
-        if (best >= 0) {
-            s_hf_match[i] = best;
-            *best_link = next[best];            /* used: unlink */
+        /* the closest pairs first */
+        qsort(edge, (size_t)ne, sizeof *edge, hf_edge_cmp);
+        st_edges += (unsigned)ne;
+        for (e = 0; e < ne; e++) {
+            if (s_hf_match[edge[e].i] >= 0 || used[edge[e].j]) continue;
+            s_hf_match[edge[e].i] = edge[e].j;
+            used[edge[e].j] = 1;
+            if (pass) st_anim++; else st_same++;
         }
     }
+    if (plog) {                                 /* RECOMP_HF_PAIRLOG=1: [HFPAIR] once a second */
+        for (i = 0; i < nc; i++) {
+            int j, any = 0;
+            if (cv[i].op != HF_VSH || cv[i].is2d) continue;
+            st_tot++;
+            if (s_hf_match[i] >= 0) continue;
+            for (j = 0; j < np && !any; j++)
+                any = pv[j].op == HF_VSH && !used[j] && pv[j].key == cv[i].key && pv[j].n == cv[i].n
+                      && pv[j].nin == cv[i].nin;
+            if (any) st_rej++; else st_none++;
+        }
+        if (now_ms() - st_t0 >= 1000.0) {
+            fprintf(stderr, "[HFPAIR] draws %u: paired with the same mesh %u, with a nearly equal mesh %u; "
+                            "not paired: only other meshes with that key %u, nothing with that key %u; "
+                            "%u of those drawn with a paired draw's camera; %u candidate pairs weighed (most for one draw %u)\n",
+                    st_tot, st_same, st_anim, st_rej, st_none, s_hf_st_ref, st_edges, st_most);
+            st_tot = st_same = st_anim = st_rej = st_none = st_edges = st_most = s_hf_st_ref = 0; st_t0 = now_ms();
+        }
+    } else
+        st_same = st_anim = st_edges = st_most = 0;
     {
         /* Cuts and teleports (item 6): a matched draw whose vertex-0 inputs
          * (the transform rides there, a2..a5) changed by more than half
@@ -2292,11 +2507,12 @@ static void hf_pair(void)
          * jumping = a cut (camera switch, race start, reset): nothing is
          * blended that frame. RECOMP_HF_JUMP=<ratio> (default 0.5). */
         static float lim = -1.0f;
+        static int jumplog;                     /* RECOMP_HF_JUMPLOG: the histograms below */
         int nm = 0, nj = 0;
-        const uint8_t *pa = s_hf_arenav[s_hf_cur ^ 1], *ca = s_hf_arenav[s_hf_cur];
         if (lim < 0.0f) {
             const char *e = getenv("RECOMP_HF_JUMP");
             lim = e && *e ? (float)atof(e) : 0.5f;
+            jumplog = getenv("RECOMP_HF_JUMPLOG") != NULL;
         }
         for (i = 0; i < nc; i++) {
             int j = s_hf_match[i], q, m;
@@ -2346,7 +2562,7 @@ static void hf_pair(void)
                     }
                 }
             }
-            {   /* the constants too: the camera may ride there (relative, per register) */
+            if (jumplog) {   /* the constants too: the camera may ride there (relative, per register) */
                 const float (*ka)[4] = (const float (*)[4])(ca + cv[i].consts);
                 const float (*kb)[4] = (const float (*)[4])(pa + pv[j].consts);
                 float dk = 0.0f;
@@ -2407,6 +2623,125 @@ static void hf_pair(void)
     }
 }
 
+/* A draw without a partner (new this frame: a piece of terrain coming into
+ * view, a mesh rebuilt beyond recognition such as the board trail) is drawn
+ * as it is in this frame -- but not with this frame's CAMERA while everything
+ * around it is drawn with the blended one: it would stand a fraction of a
+ * frame's camera movement away from its surroundings in every in-between
+ * image and jump back on the game frame. The camera reaches a draw through
+ * values that are the same for every draw it shares it with: per-draw
+ * position inputs (the same on every vertex: the terrain program's view
+ * transform) and constants. So such a draw borrows them from a paired draw
+ * of the same program whose per-draw position inputs equal its own: its
+ * "previous" inputs are its own with those slots as that draw's partner had
+ * them, its previous constants the partner's wherever the two draws'
+ * constants agree. A draw with a transform of its own (an instance) finds no
+ * such draw and stays as it is. s_hf_ref[i]: offsets in this frame's arena,
+ * in = (size_t)-1 none. */
+typedef struct { size_t in, consts; } HfRef;
+static HfRef *s_hf_ref;
+static int    s_hf_ref_cap;
+
+static uint64_t hf_cam_sig(const HfOp *o, const float *in)
+{
+    uint64_t h = 1469598103934665603ull;
+    uint32_t nin = o->nin ? o->nin : 1, slots = o->posin & ~o->vary, at;
+    h = (h ^ o->hash) * 1099511628211ull;
+    h = (h ^ nin) * 1099511628211ull;
+    h = (h ^ slots) * 1099511628211ull;
+    for (at = 0; at < nin && at < 16; at++)
+        if (slots >> at & 1) {
+            uint64_t w[2];
+            memcpy(w, in + at * 4, 16);
+            h = (h ^ w[0]) * 1099511628211ull;
+            h = (h ^ (h >> 29) ^ w[1]) * 1099511628211ull;
+        }
+    return h;
+}
+
+static void hf_refs(void)
+{
+    enum { RB = 1024 };
+    static int tab[RB];
+    static uint64_t sig[RB];
+    int np = s_hf_nopsv[s_hf_cur ^ 1], nc = s_hf_nopsv[s_hf_cur], i;
+    const HfOp *pv = s_hf_opsv[s_hf_cur ^ 1];
+    const uint8_t *pa = s_hf_arenav[s_hf_cur ^ 1];
+    if (!s_hf_match) return;
+    if (s_hf_ref_cap < nc) {
+        free(s_hf_ref);
+        s_hf_ref = (HfRef *)malloc((size_t)nc * sizeof *s_hf_ref);
+        s_hf_ref_cap = s_hf_ref ? nc : 0;
+        if (!s_hf_ref) return;
+    }
+    for (i = 0; i < RB; i++) tab[i] = -1;
+    /* the paired draws, one per program and camera */
+    for (i = 0; i < nc; i++) {
+        const HfOp *o = &s_hf_ops[i];
+        uint64_t h;
+        int b, tries;
+        s_hf_ref[i].in = (size_t)-1;
+        if (o->op != HF_VSH || o->is2d || s_hf_match[i] < 0 || s_hf_match[i] >= np) continue;
+        h = hf_cam_sig(o, (const float *)(s_hf_arena + o->in));
+        for (b = (int)(h % RB), tries = 0; tries < 8; b = (b + 1) % RB, tries++) {
+            if (tab[b] < 0) { tab[b] = i; sig[b] = h; break; }
+            if (sig[b] == h) break;
+        }
+    }
+    for (i = 0; i < nc; i++) {
+        HfOp *o = &s_hf_ops[i];
+        const HfOp *m = NULL, *pm;
+        const float *in, *min, *pin;
+        const float (*kc)[4], (*km)[4], (*kp)[4];
+        float *rin, (*rk)[4];
+        uint32_t nin, slots, at, v, r;
+        size_t bytes, oin, ok;
+        uint64_t h;
+        int b, tries;
+        if (o->op != HF_VSH || o->is2d || s_hf_match[i] >= 0) continue;
+        nin = o->nin ? o->nin : 1;
+        slots = o->posin & ~o->vary;
+        in = (const float *)(s_hf_arena + o->in);
+        h = hf_cam_sig(o, in);
+        for (b = (int)(h % RB), tries = 0; tries < 8 && tab[b] >= 0; b = (b + 1) % RB, tries++)
+            if (sig[b] == h) { m = &s_hf_ops[tab[b]]; break; }
+        if (!m || m->hash != o->hash || (m->nin ? m->nin : 1) != nin || (m->posin & ~m->vary) != slots)
+            continue;
+        pm = &pv[s_hf_match[tab[b]]];
+        if (pm->vary & slots) continue;
+        min = (const float *)(s_hf_arena + m->in);
+        for (at = 0; at < nin && at < 16; at++)
+            if ((slots >> at & 1) && memcmp(in + at * 4, min + at * 4, 16)) break;
+        if (at < nin && at < 16) continue;                      /* a hash collision */
+        /* "the same on every vertex" was judged on a sample (hf_shape): make sure */
+        for (v = 1, tries = 1; v < o->n && tries; v++)
+            for (r = 0; r < nin && r < 16; r++)
+                if ((slots >> r & 1) && memcmp(in + ((size_t)v * nin + r) * 4, in + r * 4, 16)) { tries = 0; break; }
+        if (!tries) continue;
+        bytes = (size_t)o->n * nin * 16;
+        oin = hf_keep(NULL, bytes);
+        ok = hf_keep(NULL, 192 * 16);
+        if (oin == (size_t)-1 || ok == (size_t)-1) continue;
+        /* the arena may have moved */
+        in = (const float *)(s_hf_arena + o->in);
+        pin = (const float *)(pa + pm->in);
+        rin = (float *)(s_hf_arena + oin);
+        memcpy(rin, in, bytes);
+        for (at = 0; at < nin && at < 16; at++)
+            if (slots >> at & 1)
+                for (v = 0; v < o->n; v++)
+                    memcpy(rin + ((size_t)v * nin + at) * 4, pin + at * 4, 16);
+        kc = (const float (*)[4])(s_hf_arena + o->consts);
+        km = (const float (*)[4])(s_hf_arena + m->consts);
+        kp = (const float (*)[4])(pa + pm->consts);
+        rk = (float (*)[4])(s_hf_arena + ok);
+        for (r = 0; r < 192; r++)
+            memcpy(rk[r], memcmp(kc[r], km[r], 16) ? kc[r] : kp[r], 16);
+        s_hf_ref[i].in = oin; s_hf_ref[i].consts = ok;
+        s_hf_st_ref++;
+    }
+}
+
 /* Replay the recorded frame once into the main target at t (the caller wraps
  * it in vkr_hf_extra and an extra submit): matched draws blended with the
  * previous frame's by t (xbox_vsh.vert), the rest as they are. */
@@ -2434,13 +2769,17 @@ static void hf_replay(float t)
         }
         if (o->op == HF_VSH) {
             int j = blend && s_hf_match && !o->is2d ? s_hf_match[i] : -1;
+            int ref = j < 0 && blend && !o->is2d && s_hf_ref && s_hf_ref[i].in != (size_t)-1;
             if (j >= 0)
                 vkr_hf_blend(s_vk, (const float *)(pa + pv[j].in), (const float (*)[4])(pa + pv[j].consts), t);
+            else if (ref)                       /* no partner: the camera of a draw that has one (hf_refs) */
+                vkr_hf_blend(s_vk, (const float *)(s_hf_arena + s_hf_ref[i].in),
+                             (const float (*)[4])(s_hf_arena + s_hf_ref[i].consts), t);
             vkr_draw_vsh(s_vk, (const float *)(s_hf_arena + o->in), o->n, o->nin,
                          (const uint32_t *)(s_hf_arena + o->prog), o->nins, o->hash,
                          (const float (*)[4])(s_hf_arena + o->consts),
                          (const uint32_t *)(s_hf_arena + o->idx), o->k, &o->st);
-            if (j >= 0)
+            if (j >= 0 || ref)
                 vkr_hf_blend(s_vk, NULL, NULL, 0.0f);
         }
         else
@@ -2725,6 +3064,8 @@ static int be_draw_vsh(const Nv2aTarget *t, uint32_t prim, const float *in, uint
                     for (q = 0; q < sizeof st.tex; q++) { h ^= b[q]; h *= 1099511628211ull; }
                     o->key = h;
                 }
+                o->shape = hf_shape(in, n, p->nin, &o->vary);
+                o->posin = hf_pos_inputs(&p->ins[0][0], p->nins, p->hash);
                 o->in = hf_keep(in, (size_t)n * (p->nin ? p->nin : 1) * 16);
                 o->prog = hf_keep(&p->ins[0][0], (size_t)p->nins * 32);
                 o->consts = hf_keep(p->consts, 192 * 16);
@@ -3129,6 +3470,7 @@ static void be_flip(const Nv2aTarget *t)
                 if (getenv("RECOMP_HF_DUMP_CUT") && !s_hf_cut_dump) s_hf_cut_dump = 1;
             }
         }
+        hf_refs();
         {
         /* The images' times inside the tick (item 7): a grid at the target
          * rate -- the display's own refreshes when it runs at that rate

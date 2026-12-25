@@ -1223,7 +1223,11 @@ All env defaults are set in `src/main.c` only when unset, so a run can override 
   (Snow Jam on the AI pilot; game updates/s must stay 60, presented/s,
   audio samples/s + underruns); RECOMP_HF_CHECK=1 + RECOMP_HF_DUMP=<f>[,f..]
   write prev/between/next PPMs to work\hifps; RECOMP_HF_MATCH,
-  RECOMP_HF_JUMPLOG, RECOMP_HF_BLEND=0, RECOMP_HF_LEAD. A scripted 60 run
+  RECOMP_HF_JUMPLOG, RECOMP_HF_BLEND=0, RECOMP_HF_LEAD, RECOMP_HF_PAIRLOG
+  ([HFPAIR]: how the draws paired), RECOMP_HF_MESH. Draws are paired by
+  key AND mesh (hf_shape; the terrain's pieces share a key), closest pairs
+  first; a draw without a partner takes a paired draw's camera (hf_refs):
+  docs/HIGH-FPS.md, 2026-12-25. A scripted 60 run
   at 5.7 FPS with vsync on = the test monitor asleep (RECOMP_VSYNC=0).
 - BOOST CHEAT AND AUTOPILOT (2026-11-09): the game's own boost cheat (code
   detector at rider object +0xDA0, matcher sub_0013FC40, table 0x00329070

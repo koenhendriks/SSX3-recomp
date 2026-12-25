@@ -291,3 +291,31 @@ matched: depth reprojection with the fitted camera (scene pass).
   (SetThreadExecutionState) -- controller input is not user activity to
   Windows, and with the displays off DWM composes ~1 frame/s and every
   present is throttled (the "5.7 FPS" and "4 FPS" test runs).
+- 2026-12-25: ground flashing above 60 (a player's report on v1.0.0: snow
+  and grass flash at 240, fine at 60; draw distance 2x). RECOMP_HF_BLEND=0
+  showed the replay exact ([HFCHECK] max 0) and RECOMP_HF_DUMP in-between
+  images with a slab of terrain that is in neither game frame: draws were
+  paired by key (program, counts, textures) and vertex 0 only, taken in
+  draw order. The terrain's pieces share a key, so a piece new this frame
+  took another piece's partner and every later one paired wrong: measured
+  on Snow Jam, 1,500-9,000 of ~62,000 pairs a second joined two different
+  meshes (the vertex-0 jump guard caught a fraction), and each was blended
+  vertex by vertex half-way to the other. hf_pair now pairs (1) same key
+  and same mesh (hf_shape: a hash of the inputs that vary over the mesh),
+  the closest transform among instances; (2) what is left by how alike the
+  whole meshes are (hf_mesh_diff: position inputs, found from the program
+  by hf_pos_inputs, against the mesh's own spread; other inputs loosely),
+  for meshes rebuilt every frame (snow spray, relit pieces, scrolling
+  coordinates) -- the board trail, which moves on a segment a frame, no
+  longer pairs with itself shifted; both closest pairs first over the
+  whole frame. A draw left without a partner is drawn as in frame N but
+  with a paired draw's camera when it shares one (hf_refs: per-draw
+  position inputs and constants equal to a paired draw of the same
+  program), so it does not stand a fraction of a frame away from the
+  blended scene. RECOMP_HF_PAIRLOG=1: [HFPAIR] once a second;
+  RECOMP_HF_MESH=<x> scales the nearly-equal test (0 = identical only).
+  Also: the constants histogram of RECOMP_HF_JUMPLOG ran for every pair
+  (192 registers each) with the log off; now only with it, which pays for
+  the new work: Snow Jam on the AI pilot at 240, 1080p MSAA 8x, draw
+  distance 2x (Ryzen 7 7800X3D, RTX 4080 SUPER): 222 presented/s (v1.0.0:
+  225), game updates 60.0 in both; 60: unchanged.
