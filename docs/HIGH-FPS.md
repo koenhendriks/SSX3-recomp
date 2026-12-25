@@ -319,3 +319,23 @@ matched: depth reprojection with the fitted camera (scene pass).
   the new work: Snow Jam on the AI pilot at 240, 1080p MSAA 8x, draw
   distance 2x (Ryzen 7 7800X3D, RTX 4080 SUPER): 222 presented/s (v1.0.0:
   225), game updates 60.0 in both; 60: unchanged.
+- 2026-12-25, later: the arrows on the course fences jumped for the
+  in-between images about once a second (same report, after the pairing
+  fix). The fence program (F46BE8DC) adds a per-draw input to the texture
+  coordinates (oT0.xy = a1.xy * c1.x + a6.xy): the scroll, which the game
+  steps every frame and starts over at 1 (-1.0 -> -0.025 for the arrows; a
+  snow curtain's 1.0 -> 0.01; a glow's every 6 frames). Blended like any
+  input, the frame it started over ran through -0.5: the arrows half a
+  panel off for the 3 images between. hf_scroll_inputs finds, per program,
+  the input components that are only ever added to the s/t of a texture
+  coordinate, and per draw keeps those whose stage is a plain 2D lookup
+  with wrap addressing: there a whole number more or less is the same
+  value. For a pair where such a per-draw offset moved by more than half a
+  turn, hf_wraps gives the draw previous inputs with the offset moved by
+  the whole turns (kept in s_hf_ref with the partner's constants), so the
+  blend runs the short way round; the jump guard compares these components
+  the same way. RECOMP_HF_PAIRLOG counts them (26-53 a second on Snow
+  Jam). Checked on dumps at the frames an offset started over, with and
+  without: the arrows of the image between sit between its neighbours'.
+  Speed unchanged (two alternating runs each: 214/226 before, 227/224
+  after).

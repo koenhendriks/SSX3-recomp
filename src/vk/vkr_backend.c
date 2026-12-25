@@ -2152,6 +2152,7 @@ typedef struct {
     uint64_t shape;                      /* the mesh itself: hf_shape() of the inputs */
     uint32_t posin;                      /* input slots the program's position is made from */
     uint32_t vary;                       /* input slots that differ from vertex to vertex */
+    uint64_t scroll;                     /* input components that only offset a wrapped texture: hf_scroll_inputs() */
     int is2d;                            /* HUD / menus (w == 1): never blended (digits morph) */
 } HfOp;
 /* Two recordings: [s_hf_cur] this game frame's, the other the previous
@@ -2297,6 +2298,84 @@ static uint32_t hf_pos_inputs(const uint32_t *ins, uint32_t nins, uint32_t hash)
     return dep[12];
 }
 
+/* The components of the vertex inputs (4 bits per slot, x the lowest) that a
+ * program only ever ADDS to the s or t of a texture coordinate whose texture
+ * repeats: an offset into the texture, and so a value that means the same a
+ * whole number higher or lower. The game scrolls textures this way (the
+ * arrows running along a course fence: a per-draw offset that grows a little
+ * every frame and starts over at 1), and blending 1.0 with 0.01 through 0.5
+ * shows the texture half-way off for the in-between images of that frame.
+ * Per program (memoised): which components are added to which coordinate;
+ * a stage the program gives an r or q is left out (not a plain 2D lookup).
+ * Per draw: only those whose stages sample a 2D texture with wrap addressing
+ * in that direction (or nothing at all). */
+static uint64_t hf_scroll_inputs(const uint32_t *ins, uint32_t nins, uint32_t hash, const VkrDrawState *st)
+{
+    static struct { uint32_t hash, nins; uint64_t add; uint8_t need[64]; } memo[64], *m;
+    static const uint8_t mac_b[16] = { 0, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0 };
+    uint64_t out = 0;
+    uint32_t q, s, k, bit, wrap = 0;
+    m = &memo[hash & 63];
+    if (!(m->nins == nins && m->hash == hash && nins)) {
+        uint64_t add = 0, bad = 0;
+        uint32_t zw = 0;                                         /* stages given an r or a q */
+        memset(m->need, 0, sizeof m->need);
+        for (q = 0; q < nins; q++) {
+            const uint32_t *w = ins + (size_t)q * 8;
+            uint32_t mac = w[0] & 15, ilu = w[0] >> 4 & 15, mac_mask = w[0] >> 8 & 15, ilu_mask = w[0] >> 12 & 15,
+                     omask = w[0] >> 20 & 15, from_ilu = w[0] >> 24 & 1, to_out = w[0] >> 25 & 1;
+            int tex = to_out && omask && w[1] >= 9 && w[1] <= 12;                /* oT0..oT3 */
+            if (tex && (omask & 3)) zw |= 1u << (w[1] - 9);
+            for (s = 0; s < 3; s++) {
+                uint32_t x = w[2 + s], slot = x >> 6 & 15;
+                int by_mac = mac && (s == 0 || (s == 1 && mac_b[mac]) || (s == 2 && (mac == 3 || mac == 4)));
+                int by_ilu = ilu && s == 2;
+                if ((x & 3) != 2) continue;                                      /* not an input */
+                if (by_ilu && (ilu_mask || (omask && from_ilu)))
+                    bad |= 15ull << (slot * 4);
+                if (!by_mac || !(mac == 13 || mac_mask || (omask && !from_ilu)))
+                    continue;
+                if (((mac == 3 && s != 1) || (mac == 4 && s == 2)) && !mac_mask && tex && !(omask & 3)) {
+                    for (k = 0; k < 2; k++)                                      /* s, t */
+                        if (omask & (8u >> k)) {
+                            bit = slot * 4 + (x >> (12 + 2 * k) & 3);
+                            add |= 1ull << bit;
+                            m->need[bit] |= (uint8_t)(1u << ((w[1] - 9) * 2 + k));
+                        }
+                } else
+                    bad |= 15ull << (slot * 4);
+            }
+            if (w[0] >> 26 & 1) break;                                           /* final */
+        }
+        for (bit = 0; bit < 64; bit++)
+            for (k = 0; k < 4; k++)
+                if ((zw >> k & 1) && (m->need[bit] >> (k * 2) & 3)) bad |= 1ull << bit;
+        m->add = add & ~bad; m->hash = hash; m->nins = nins;
+    }
+    if (!m->add) return 0;
+    for (k = 0; k < 4; k++) {
+        uint32_t mode = st->u.stage_program >> (k * 5) & 31;     /* 0 none, 1 2D */
+        if (mode > 1) continue;
+        if (!mode || !st->tex[k] || st->addr_u[k] == 1) wrap |= 1u << (k * 2);
+        if (!mode || !st->tex[k] || st->addr_v[k] == 1) wrap |= 2u << (k * 2);
+    }
+    for (bit = 0; bit < 64; bit++)
+        if ((m->add >> bit & 1) && !(m->need[bit] & ~wrap)) out |= 1ull << bit;
+    return out;
+}
+
+/* The scroll components (hf_scroll_inputs) a pair of draws may be compared and
+ * blended in round the texture: in both draws, and of slots that are a
+ * per-draw value in both (the same on every vertex). */
+static uint64_t hf_pair_scroll(const HfOp *c, const HfOp *p)
+{
+    uint64_t sc = c->scroll & p->scroll;
+    uint32_t vary = c->vary | p->vary, at;
+    for (at = 0; sc && at < 16; at++)
+        if (vary >> at & 1) sc &= ~(15ull << (at * 4));
+    return sc;
+}
+
 /* How unlike two draws' meshes are (same key, so same counts and layout),
  * for meshes that are not identical: 0 = the same, up to 1 = one mesh a
  * frame on, above 1 = another mesh. Per input that varies over the mesh:
@@ -2381,6 +2460,7 @@ static int hf_edge_cmp(const void *x, const void *y)
 static int *s_hf_match;
 static int  s_hf_match_cap;
 static unsigned s_hf_st_ref;             /* [HFPAIR]: unpaired draws given a camera (hf_refs) */
+static unsigned s_hf_st_wrap;            /* [HFPAIR]: paired draws whose texture offset started over (hf_wraps) */
 
 static void hf_pair(void)
 {
@@ -2491,9 +2571,10 @@ static void hf_pair(void)
         if (now_ms() - st_t0 >= 1000.0) {
             fprintf(stderr, "[HFPAIR] draws %u: paired with the same mesh %u, with a nearly equal mesh %u; "
                             "not paired: only other meshes with that key %u, nothing with that key %u; "
-                            "%u of those drawn with a paired draw's camera; %u candidate pairs weighed (most for one draw %u)\n",
-                    st_tot, st_same, st_anim, st_rej, st_none, s_hf_st_ref, st_edges, st_most);
-            st_tot = st_same = st_anim = st_rej = st_none = st_edges = st_most = s_hf_st_ref = 0; st_t0 = now_ms();
+                            "%u of those drawn with a paired draw's camera; %u candidate pairs weighed (most for one draw %u); "
+                            "%u texture offsets that started over blended round the texture\n",
+                    st_tot, st_same, st_anim, st_rej, st_none, s_hf_st_ref, st_edges, st_most, s_hf_st_wrap);
+            st_tot = st_same = st_anim = st_rej = st_none = st_edges = st_most = s_hf_st_ref = s_hf_st_wrap = 0; st_t0 = now_ms();
         }
     } else
         st_same = st_anim = st_edges = st_most = 0;
@@ -2518,15 +2599,18 @@ static void hf_pair(void)
             int j = s_hf_match[i], q, m;
             const float *a, *b;
             float d = 0.0f;
+            uint64_t sc;
             if (j < 0) continue;
             nm++;
             a = (const float *)(ca + cv[i].in); b = (const float *)(pa + pv[j].in);
             m = (int)(cv[i].nin ? cv[i].nin : 1) * 4;
+            sc = cv[i].scroll ? hf_pair_scroll(&cv[i], &pv[j]) : 0;
             for (q = 0; q < m; q += 4) {             /* per attribute: |a-b| / max(|a|,|b|) */
                 float dd = 0.0f, na = 0.0f, nb = 0.0f, r;
                 int cc;
                 for (cc = 0; cc < 4; cc++) {
                     float x = a[q + cc] - b[q + cc];
+                    if (q < 64 && (sc >> (q + cc) & 1)) x -= roundf(x);   /* a texture offset: a whole turn is no change */
                     dd += x * x; na += a[q + cc] * a[q + cc]; nb += b[q + cc] * b[q + cc];
                 }
                 r = sqrtf(dd) / (sqrtf(na > nb ? na : nb) + 1.0f);
@@ -2742,6 +2826,60 @@ static void hf_refs(void)
     }
 }
 
+/* A paired draw whose texture offset started over since the previous frame
+ * (hf_scroll_inputs: 1.0 -> 0.01 is a step of 0.01, not of -0.99): its
+ * previous inputs are the partner's with that offset moved by the whole
+ * turns between the two, so the blend runs the short way round the texture.
+ * Kept in s_hf_ref like the borrowed cameras of hf_refs (which sets every
+ * entry first), with the partner's constants beside it. */
+static void hf_wraps(void)
+{
+    int np = s_hf_nopsv[s_hf_cur ^ 1], nc = s_hf_nopsv[s_hf_cur], i;
+    const HfOp *pv = s_hf_opsv[s_hf_cur ^ 1];
+    const uint8_t *pa = s_hf_arenav[s_hf_cur ^ 1];
+    if (!s_hf_match || !s_hf_ref || s_hf_ref_cap < nc) return;
+    for (i = 0; i < nc; i++) {
+        const HfOp *o = &s_hf_ops[i], *po;
+        const float *in, *pin;
+        float turn[64], *rin;
+        uint64_t sc, moved = 0;
+        uint32_t nin, bit, v;
+        size_t bytes, oin, ok;
+        int j = s_hf_match[i], same = 1;
+        if (o->op != HF_VSH || o->is2d || !o->scroll || j < 0 || j >= np) continue;
+        po = &pv[j];
+        if (po->n != o->n || po->nin != o->nin || !(sc = hf_pair_scroll(o, po))) continue;
+        nin = o->nin ? o->nin : 1;
+        in = (const float *)(s_hf_arena + o->in);
+        pin = (const float *)(pa + po->in);
+        for (bit = 0; bit < 64 && bit < nin * 4; bit++) {
+            turn[bit] = (sc >> bit & 1) ? roundf(in[bit] - pin[bit]) : 0.0f;
+            if (turn[bit] != 0.0f) moved |= 1ull << bit;
+        }
+        if (!moved) continue;
+        /* "the same on every vertex" was judged on a sample (hf_shape): make sure */
+        for (v = 1; v < o->n && same; v++)
+            for (bit = 0; bit < 64 && bit < nin * 4; bit++)
+                if ((moved >> bit & 1) && (memcmp(in + (size_t)v * nin * 4 + bit, in + bit, 4)
+                                           || memcmp(pin + (size_t)v * nin * 4 + bit, pin + bit, 4))) { same = 0; break; }
+        if (!same) continue;
+        bytes = (size_t)o->n * nin * 16;
+        oin = hf_keep(NULL, bytes);
+        ok = hf_keep(NULL, 192 * 16);
+        if (oin == (size_t)-1 || ok == (size_t)-1) continue;
+        /* the arena may have moved */
+        rin = (float *)(s_hf_arena + oin);
+        memcpy(rin, pin, bytes);
+        for (bit = 0; bit < 64 && bit < nin * 4; bit++)
+            if (moved >> bit & 1)
+                for (v = 0; v < o->n; v++)
+                    rin[(size_t)v * nin * 4 + bit] += turn[bit];
+        memcpy(s_hf_arena + ok, pa + po->consts, 192 * 16);
+        s_hf_ref[i].in = oin; s_hf_ref[i].consts = ok;
+        s_hf_st_wrap++;
+    }
+}
+
 /* Replay the recorded frame once into the main target at t (the caller wraps
  * it in vkr_hf_extra and an extra submit): matched draws blended with the
  * previous frame's by t (xbox_vsh.vert), the rest as they are. */
@@ -2769,12 +2907,13 @@ static void hf_replay(float t)
         }
         if (o->op == HF_VSH) {
             int j = blend && s_hf_match && !o->is2d ? s_hf_match[i] : -1;
-            int ref = j < 0 && blend && !o->is2d && s_hf_ref && s_hf_ref[i].in != (size_t)-1;
-            if (j >= 0)
-                vkr_hf_blend(s_vk, (const float *)(pa + pv[j].in), (const float (*)[4])(pa + pv[j].consts), t);
-            else if (ref)                       /* no partner: the camera of a draw that has one (hf_refs) */
+            int ref = blend && !o->is2d && s_hf_ref && s_hf_ref[i].in != (size_t)-1;
+            if (ref)                            /* no partner: the camera of a draw that has one (hf_refs);
+                                                 * a partner whose texture offset started over (hf_wraps) */
                 vkr_hf_blend(s_vk, (const float *)(s_hf_arena + s_hf_ref[i].in),
                              (const float (*)[4])(s_hf_arena + s_hf_ref[i].consts), t);
+            else if (j >= 0)
+                vkr_hf_blend(s_vk, (const float *)(pa + pv[j].in), (const float (*)[4])(pa + pv[j].consts), t);
             vkr_draw_vsh(s_vk, (const float *)(s_hf_arena + o->in), o->n, o->nin,
                          (const uint32_t *)(s_hf_arena + o->prog), o->nins, o->hash,
                          (const float (*)[4])(s_hf_arena + o->consts),
@@ -3066,6 +3205,7 @@ static int be_draw_vsh(const Nv2aTarget *t, uint32_t prim, const float *in, uint
                 }
                 o->shape = hf_shape(in, n, p->nin, &o->vary);
                 o->posin = hf_pos_inputs(&p->ins[0][0], p->nins, p->hash);
+                o->scroll = hf_scroll_inputs(&p->ins[0][0], p->nins, p->hash, &o->st);
                 o->in = hf_keep(in, (size_t)n * (p->nin ? p->nin : 1) * 16);
                 o->prog = hf_keep(&p->ins[0][0], (size_t)p->nins * 32);
                 o->consts = hf_keep(p->consts, 192 * 16);
@@ -3471,6 +3611,7 @@ static void be_flip(const Nv2aTarget *t)
             }
         }
         hf_refs();
+        hf_wraps();
         {
         /* The images' times inside the tick (item 7): a grid at the target
          * rate -- the display's own refreshes when it runs at that rate

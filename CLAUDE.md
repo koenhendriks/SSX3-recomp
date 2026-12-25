@@ -1226,7 +1226,9 @@ All env defaults are set in `src/main.c` only when unset, so a run can override 
   RECOMP_HF_JUMPLOG, RECOMP_HF_BLEND=0, RECOMP_HF_LEAD, RECOMP_HF_PAIRLOG
   ([HFPAIR]: how the draws paired), RECOMP_HF_MESH. Draws are paired by
   key AND mesh (hf_shape; the terrain's pieces share a key), closest pairs
-  first; a draw without a partner takes a paired draw's camera (hf_refs):
+  first; a draw without a partner takes a paired draw's camera (hf_refs);
+  a per-draw texture offset that started over (the fence arrows' scroll)
+  is blended the short way round the texture (hf_scroll_inputs, hf_wraps):
   docs/HIGH-FPS.md, 2026-12-25. A scripted 60 run
   at 5.7 FPS with vsync on = the test monitor asleep (RECOMP_VSYNC=0).
 - BOOST CHEAT AND AUTOPILOT (2026-11-09): the game's own boost cheat (code
