@@ -111,7 +111,9 @@ typedef struct { int slot; uint32_t offset, pitch, x, y, w, h; unsigned frame; i
  * hold: a game frame whose publish waits for its tick's images (they are
  * stamped before it: published in stamp order, or the presenter drops it). */   /* vblank: its tick's, for the presenter's pacing */
 static void mbtest_write(const FlipJob *j, const uint8_t *px, uint32_t w, uint32_t h);
-static FlipJob s_jobs[4];
+/* Pending at most: the frames in flight and their images' (vkr.c: 2 + 4). */
+#define FLIP_JOBS 8
+static FlipJob s_jobs[FLIP_JOBS];
 static int s_job_head, s_job_n;
 static pthread_mutex_t s_job_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t s_job_cond = PTHREAD_COND_INITIALIZER;
@@ -456,7 +458,7 @@ static void *flip_thread(void *unused)
                 held_out();
             }
             pthread_mutex_lock(&s_job_lock);
-            s_job_head = (s_job_head + 1) % 4;
+            s_job_head = (s_job_head + 1) % FLIP_JOBS;
             s_job_n--;
             pthread_mutex_unlock(&s_job_lock);
             vkr_frame_release(s_vk, j.slot);
@@ -507,7 +509,7 @@ static void *flip_thread(void *unused)
                 mbtest_write(&j, full, fw, fh);
         }
         pthread_mutex_lock(&s_job_lock);
-        s_job_head = (s_job_head + 1) % 4;
+        s_job_head = (s_job_head + 1) % FLIP_JOBS;
         s_job_n--;
         pthread_mutex_unlock(&s_job_lock);
         vkr_frame_release(s_vk, j.slot);
@@ -2155,6 +2157,7 @@ typedef struct {
     uint32_t vary;                       /* input slots that differ from vertex to vertex */
     uint64_t scroll;                     /* input components that only offset a wrapped texture: hf_scroll_inputs() */
     int is2d;                            /* HUD / menus (w == 1): never blended (digits morph) */
+    int hfi;                             /* its index in the renderer's captured frame, -1 none (hf_reuse) */
 } HfOp;
 /* Two recordings: [s_hf_cur] this game frame's, the other the previous
  * frame's (the draws are blended with it). */
@@ -2689,6 +2692,54 @@ static void hf_wraps(void)
     }
 }
 
+/* The images without drawing the frame again: the renderer captured this
+ * frame's passes as it drew them (vkr.c, vkr_hf_capture) and runs them once
+ * more per image (vkr_hf_replay), each draw blended with the previous data
+ * named here -- its partner's (hf_pair), or the made-up ones of hf_refs and
+ * hf_wraps. 1 = so; 0 = the frame was not captured whole (or
+ * RECOMP_HF_REUSE=0, to compare): hf_replay draws every image.
+ * The replays were the game thread's largest cost above 60: near the lodge
+ * (~1,500 draws a frame) each of the three at 240 uploaded and recorded
+ * every draw again, ~2.5 ms each, and the game fell to 42 FPS there. */
+static int hf_reuse(void)
+{
+    static int on = -1, blend;
+    const HfOp *pv = s_hf_opsv[s_hf_cur ^ 1];
+    const uint8_t *pa = s_hf_arenav[s_hf_cur ^ 1];
+    int np = s_hf_nopsv[s_hf_cur ^ 1], i;
+    if (on < 0) {
+        const char *e = getenv("RECOMP_HF_REUSE"), *b = getenv("RECOMP_HF_BLEND");
+        on = !(e && e[0] == '0') && !getenv("RECOMP_HF_REPLAY_TEST");
+        blend = !(b && b[0] == '0');
+    }
+    if (!on || !vkr_hf_pairs_begin(s_vk))
+        return 0;
+    for (i = 0; blend && i < s_hf_nops; i++) {
+        const HfOp *o = &s_hf_ops[i];
+        uint32_t bytes = o->n * (o->nin ? o->nin : 1) * 16;
+        int j = s_hf_match ? s_hf_match[i] : -1;
+        if (o->op != HF_VSH || o->is2d || o->hfi < 0) continue;
+        if (i < s_hf_ref_n && s_hf_ref[i].in != (size_t)-1)
+            vkr_hf_prev(s_vk, o->hfi, (const float *)(s_hf_arena + s_hf_ref[i].in), bytes,
+                        (const float (*)[4])(s_hf_arena + s_hf_ref[i].consts));
+        else if (j >= 0 && j < np)
+            vkr_hf_prev(s_vk, o->hfi, (const float *)(pa + pv[j].in), bytes,
+                        (const float (*)[4])(pa + pv[j].consts));
+    }
+    return 1;
+}
+
+/* The next game frame is captured (hf_reuse), at the end of a frame's flips. */
+static void hf_capture_next(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("RECOMP_HF_REUSE");
+        on = !(e && e[0] == '0') && !getenv("RECOMP_HF_REPLAY_TEST");
+    }
+    vkr_hf_capture(s_vk, on && hf_rec_on());
+}
+
 /* Replay the recorded frame once into the main target at t (the caller wraps
  * it in vkr_hf_extra and an extra submit): matched draws blended with the
  * previous frame's by t (xbox_vsh.vert), the rest as they are. */
@@ -3000,6 +3051,7 @@ static int be_draw_vsh(const Nv2aTarget *t, uint32_t prim, const float *in, uint
                 o->op = HF_VSH; o->t = *t; o->st = st; o->prim = prim; o->n = n;
                 o->nin = p->nin; o->nins = p->nins; o->hash = p->hash; o->k = k;
                 o->is2d = hf_is2d;
+                o->hfi = vkr_hf_last(s_vk);
                 {
                     /* the hifps.c key: program, primitive, counts, textures */
                     const uint8_t *b;
@@ -3377,7 +3429,12 @@ static void be_flip(const Nv2aTarget *t)
     j.offset = t->color_offset; j.pitch = t->pitch;
     j.x = 0; j.y = 0; j.w = s_w; j.h = s_h;
     pthread_mutex_lock(&s_job_lock);
-    s_jobs[(s_job_head + s_job_n) % 4] = j;  /* <= VKR_FRAMES pending: never full */
+    while (s_job_n >= FLIP_JOBS) {              /* full: wait for the flip thread */
+        pthread_mutex_unlock(&s_job_lock);
+        Sleep(0);
+        pthread_mutex_lock(&s_job_lock);
+    }
+    s_jobs[(s_job_head + s_job_n) % FLIP_JOBS] = j;
     s_job_n++;
     pthread_cond_signal(&s_job_cond);
     pthread_mutex_unlock(&s_job_lock);
@@ -3386,7 +3443,9 @@ static void be_flip(const Nv2aTarget *t)
          * frame replayed with its draws blended with the previous frame's
          * at t = k/K (5c). */
         int k;
+        double tp0 = now_ms(), tp1, tp2, tp3;
         hf_pair();
+        tp1 = now_ms();
         {
             /* A camera cut (fly-over to the start, a reset, a camera
              * switch): the camera the scene pass fits from the terrain each
@@ -3421,7 +3480,9 @@ static void be_flip(const Nv2aTarget *t)
         }
         hf_refs();
         hf_wraps();
+        tp2 = now_ms();
         {
+        int reuse;
         /* The images' times inside the tick (item 7): a grid at the target
          * rate -- the display's own refreshes when it runs at that rate
          * (#25's grid: 144 Hz gets 2-3 per tick, each on a refresh), else a
@@ -3471,10 +3532,25 @@ static void be_flip(const Nv2aTarget *t)
             n_on_frame = nt && ts[nt - 1] > 0.97f;
             if (n_on_frame) nt--;                    /* that point is the frame itself */
         }
+        reuse = nt ? hf_reuse() : 0;
+        tp3 = now_ms();
+        {   /* RECOMP_FPS_STATS: [HFTIME] per game frame, before the images */
+            static double pair_ms, ref_ms, prev_ms, t0;
+            static int nf;
+            pair_ms += tp1 - tp0; ref_ms += tp2 - tp1; prev_ms += tp3 - tp2; nf++;
+            if (tp3 - t0 >= 1000.0) {
+                if (getenv("RECOMP_FPS_STATS"))
+                    fprintf(stderr, "[HFTIME] %d game frames: pairing %.2f ms, cameras and offsets %.2f ms, "
+                                    "previous data %.2f ms each%s\n", nf, pair_ms / nf, ref_ms / nf, prev_ms / nf,
+                            reuse || !nt ? "" : " (the frame was not captured: drawn again per image)");
+                pair_ms = ref_ms = prev_ms = 0; nf = 0; t0 = tp3;
+            }
+        }
         for (k = 0; k < nt; k++) {
             FlipJob x = j;
             double r0 = now_ms(), r1;
-            hf_replay(ts[k]);
+            if (!(reuse && vkr_hf_replay(s_vk, ts[k])))
+                hf_replay(ts[k]);
             r1 = now_ms();
             vkr_hf_extra(s_vk, 1, 1);
             x.slot = vkr_flip_submit(s_vk);
@@ -3498,12 +3574,12 @@ static void be_flip(const Nv2aTarget *t)
             x.hold = x.last ? (n_on_frame ? 1 : 2) : 0;    /* on the last: what the held frame does */
             x.vblank_ms = s_hf_vbl > 0.0 ? s_hf_vbl + T * ts[k] : 0.0;
             pthread_mutex_lock(&s_job_lock);
-            while (s_job_n >= 4) {               /* the queue holds 4: wait for the flip thread */
+            while (s_job_n >= FLIP_JOBS) {       /* full: wait for the flip thread */
                 pthread_mutex_unlock(&s_job_lock);
                 Sleep(0);
                 pthread_mutex_lock(&s_job_lock);
             }
-            s_jobs[(s_job_head + s_job_n) % 4] = x;
+            s_jobs[(s_job_head + s_job_n) % FLIP_JOBS] = x;
             s_job_n++;
             pthread_cond_signal(&s_job_cond);
             pthread_mutex_unlock(&s_job_lock);
@@ -3514,6 +3590,7 @@ static void be_flip(const Nv2aTarget *t)
     s_hf_nops = 0;
     s_hf_ref_n = 0;
     s_hf_used = 0;
+    hf_capture_next();
     s_dirty = 0;
     s_cam.valid = 0;
     s_scene_sent = s_scene_ran = 0;

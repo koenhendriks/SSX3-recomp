@@ -1218,7 +1218,14 @@ All env defaults are set in `src/main.c` only when unset, so a run can override 
   refresh grid xbox_VblankDisplayGrid for 144/165; unlimited = as many as
   the measured replay cost fits in 8 ms); the game frame is published after
   its tick's images (one frame of latency). Off at 480p (no shared
-  textures). CPU-bound: ~2.7 ms per replay on the 3900X (240 -> ~220).
+  textures). The images are not drawn again draw by draw: the renderer
+  keeps the frame's passes as secondary command buffers and runs them per
+  image (vkr_hf_capture / vkr_hf_replay, hf_reuse; t and each draw's
+  previous data are read by xbox_vsh.vert from a header and a table in
+  the capture's buffer). hf_replay is the fallback when a frame was not
+  kept (flushed uploads, readback, GPUPROF, RECOMP_HF_REUSE=0): ~2.5 ms
+  an image near the lodge, which cost 240 its 60 game frames there
+  (docs/HIGH-FPS.md, 2026-12-26).
   Test: tools\hifps_test.ps1 -Target N [-Seconds S | -Full] [-Env @{}]
   (Snow Jam on the AI pilot; game updates/s must stay 60, presented/s,
   audio samples/s + underruns); RECOMP_HF_CHECK=1 + RECOMP_HF_DUMP=<f>[,f..]
