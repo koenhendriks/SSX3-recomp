@@ -14,7 +14,7 @@ States: todo / working / review / merged / released / blocked / not a bug.
 | #47 | World and riders squeezed since v0.2.8 | merged | the console's widescreen flag made the game widen its camera on top of ours (v0.2.9-v1.1.0, every wide shape). Checked: camera vs picture aspect in 25 window/setting combinations, Select Character before/after. Not checked: split screen, real fullscreen |
 | #48 | Option: menus stretched to the full width | working | branch fix/48-menus; shares the pillarbox code with #47 |
 | #51 | HUD jumping (points counter, "late spin", Super Uber bar) | working | branch fix/51-hud |
-| PR #52 | merc1er: high FPS re-runs the captured frame instead of redrawing it | working | review, test, fix what is missing; branch fix/pr52 on the PR's head |
+| PR #52 | merc1er: high FPS re-runs the captured frame instead of redrawing it | merged | sound; 6 fixes on top, among them a crash that was already in v1.1.0 (HD textures off above 60 FPS). At 240: 60.1 game frames and 240.1 images a second (before: 59.3 / 228.7). Not tested: AMD/Intel, older drivers |
 
 ## Prio 2: player reports since v1.0.0 (then a release)
 
@@ -45,3 +45,6 @@ Nothing yet.
   game window each, and measurements go through a lock that waits for all other runs and
   builds and holds new ones back. Numbers taken before that are discarded.
 - 2026-12-26: #47 fixed and merged locally.
+- 2026-12-26: PR #52 reviewed, fixed and merged locally. Left alone: five older Vulkan
+  validation messages (missing TRANSFER_SRC on the upload buffers, overlapping push-constant
+  ranges, ...), the same with and without the PR.
