@@ -22,7 +22,16 @@ States: todo / working / review / merged / released / blocked / not a bug.
 
 ## Prio 2: player reports since v1.0.0 (then a release)
 
-Not triaged yet.
+Four reports, all for v1.0.0.
+
+| Report | Finding | State | Notes |
+|---|---|---|---|
+| #169066 | Flicker above 60 FPS | fixed in v1.1.0 | the terrain pairing fix, #50 |
+| #169066 | Freezes of 2 s, 6.5 s and 2 s (start-up, entering a race, race start) on a fast PC; the player did not mention them | working | branch fix/r1-stalls |
+| #224344 | Flicker above 60 FPS | fixed in v1.1.0 | #50 |
+| #201365 | Riders and course glitching at the race start, frame rate slowing to a crawl; laptop, GTX 1050 | working | branch fix/r2-lowend; no usable log |
+| #209936 | Plays great, no remarks | not a bug | |
+| (all) | Two of three logs were only the toolkit's small side log | working | branch fix/r3-logs |
 
 ## Prio 3: the other open issues
 
