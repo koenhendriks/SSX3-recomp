@@ -15,10 +15,10 @@ States: todo / working / review / merged / released / blocked / not a bug.
 
 | Issue | What | State | Notes |
 |---|---|---|---|
-| #47 | World and riders squeezed since v0.2.8 | merged | the console's widescreen flag made the game widen its camera on top of ours (v0.2.9-v1.1.0, every wide shape). Checked: camera vs picture aspect in 25 window/setting combinations, Select Character before/after. Not checked: split screen, real fullscreen |
-| #48 | Option: menus stretched to the full width | merged | `RECOMP_MENU_STRETCH`, off by default, live in F1; riders in menus keep their proportions. Not tested: transport prompt, Buy Gear, results screens; Linux launcher not compiled |
-| #51 | HUD jumping (points counter, "late spin", Super Uber bar) | merged | each element's side now comes from the game's own layout table (src/hud_place.c) instead of a guess from its box. Jumps per ~85 s ride: slopestyle 116 -> 0, race 57 -> 0, big air 25 -> 0; also 0 on NTSC-U |
-| PR #52 | merc1er: high FPS re-runs the captured frame instead of redrawing it | merged | sound; 6 fixes on top, among them a crash that was already in v1.1.0 (HD textures off above 60 FPS). At 240: 60.1 game frames and 240.1 images a second (before: 59.3 / 228.7). Not tested: AMD/Intel, older drivers |
+| #47 | World and riders squeezed since v0.2.8 | released | the console's widescreen flag made the game widen its camera on top of ours (v0.2.9-v1.1.0, every wide shape). Checked: camera vs picture aspect in 25 window/setting combinations, Select Character before/after. Not checked: split screen, real fullscreen |
+| #48 | Option: menus stretched to the full width | released | `RECOMP_MENU_STRETCH`, off by default, live in F1; riders in menus keep their proportions. Not tested: transport prompt, Buy Gear, results screens; Linux launcher not compiled |
+| #51 | HUD jumping (points counter, "late spin", Super Uber bar) | released | each element's side now comes from the game's own layout table (src/hud_place.c) instead of a guess from its box. Jumps per ~85 s ride: slopestyle 116 -> 0, race 57 -> 0, big air 25 -> 0; also 0 on NTSC-U |
+| PR #52 | merc1er: high FPS re-runs the captured frame instead of redrawing it | released | sound; 6 fixes on top, among them a crash that was already in v1.1.0 (HD textures off above 60 FPS). At 240: 60.1 game frames and 240.1 images a second (before: 59.3 / 228.7). Not tested: AMD/Intel, older drivers |
 
 ## Prio 2: player reports since v1.0.0 (then a release)
 
@@ -55,3 +55,6 @@ Nothing yet.
 - 2026-12-26: #48 merged locally.
 - 2026-12-26: #51 merged locally, with a fix for the tinted band in widescreen split screen.
   Test rides from now on: races and freestyle on the AI rider, no super pipe (owner).
+- 2026-12-26: Prio 1 complete, tested together on both discs (HUD jumps 0; 60/120/240 FPS held
+  on a quiet PC: 60.0 / 119.8 / 240.1 images a second; HD textures toggled at 240 without a
+  crash). Released as v1.2.0.
