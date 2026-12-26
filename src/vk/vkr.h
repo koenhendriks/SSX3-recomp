@@ -83,6 +83,7 @@ VkrTex *vkr_tex_create(VkrContext *c, uint64_t key, uint32_t w, uint32_t h,
 VkrTex *vkr_tex_create_ex(VkrContext *c, uint64_t key, uint32_t w, uint32_t h,
                           const uint32_t *pixels, int mips);
 int vkr_tex_update(VkrContext *c, VkrTex *t, uint64_t key, const uint32_t *pixels);
+int vkr_tex_short(const VkrContext *c);        /* no memory for new textures until the next flip */
 int vkr_has_bc7(VkrContext *c);
 /* Offscreen GPU targets keyed by the guest surface address (shadow maps):
  * make one current (w x h guest pixels, drawn at scale), go back to the
@@ -100,6 +101,8 @@ uint32_t vkr_tex_generation(VkrContext *c);   /* changes when all textures were 
 void     vkr_tex_purge(VkrContext *c);          /* free every texture at the next flip */
 /* the main target's size and MSAA samples, the texture cache's bytes */
 void     vkr_info(VkrContext *c, uint32_t *w, uint32_t *h, uint32_t *msaa, uint64_t *tex_bytes);
+
+void     vkr_mem_info(const VkrContext *c, uint32_t *textures, uint32_t *image_mb);
 
 /* Draw an indexed triangle, line or point list (st->topology). */
 int vkr_draw(VkrContext *c, const VkrVertex *v, uint32_t nverts,
@@ -120,7 +123,8 @@ int vkr_draw_vsh(VkrContext *c, const float *in, uint32_t nverts, uint32_t nin,
 typedef struct {
     float inv_m[16], prev_m[16];
     float foe[2];       /* where the camera is heading, guest pixels */
-    float speed;        /* the camera's speed, world units per frame (0: no heading) */
+    float speed;        /* the camera's speed, world units per 60th of a second (0: no heading) */
+    float shutter;      /* the blur's part of the motion since the last frame: 1 at 60 FPS */
     int off;            /* no scene pass this frame (RECOMP_MBLUR_TEST reference shots) */
     float rider_v[8][2];  /* rider slot k's motion on screen, guest pixels (tag k; 0 unused) */
 } VkrScene;
