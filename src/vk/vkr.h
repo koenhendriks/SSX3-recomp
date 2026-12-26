@@ -170,6 +170,16 @@ int vkr_shared_active(const VkrContext *c);
 void vkr_shared_claim_fn(VkrContext *c, int (*claim)(int));
 void vkr_hf_extra(VkrContext *c, int extra, int replay);
 void vkr_hf_blend(VkrContext *c, const float *prev_in, const float (*prev_const)[4], float t);
+/* A game frame kept for its images (vkr.c): capture the next frame; the
+ * captured index of the last vkr_draw_vsh (-1 none); after the frame's
+ * flip, 1 = it was captured whole; a captured draw's previous inputs and
+ * constants; the frame at t recorded into the current submit (0 = not
+ * captured: replay the draws). */
+void vkr_hf_capture(VkrContext *c, int on);
+int vkr_hf_last(VkrContext *c);
+int vkr_hf_pairs_begin(VkrContext *c);
+int vkr_hf_prev(VkrContext *c, int i, const float *prev_in, uint32_t in_bytes, const float (*prev_const)[4]);
+int vkr_hf_replay(VkrContext *c, float t);
 void vkr_want_full(VkrContext *c, int on);
 
 #endif
