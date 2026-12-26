@@ -2,6 +2,7 @@
 #include "../log.h"
 
 #include "vkr_thread.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -243,7 +244,8 @@ struct VkrContext {
      * pixels (w x h). */
     float scale, scale_x;           /* scale_x = scale x 4/3 in widescreen */
     float squeeze2d;                /* widescreen: 2D (w == 1) narrowed to 4:3 */
-    float squeeze_all;              /* 1: pillarbox -- every vertex narrowed to 4:3 */
+    float squeeze_all;              /* 1: pillarbox -- every vertex narrowed to 4:3;
+                                       2: menu fill, the 4:3 picture over the whole target */
     uint32_t gsc[4];                /* the clip rectangle in guest pixels */
     uint32_t sw, sh;
     int wide_lines;
@@ -2022,6 +2024,36 @@ static void end_pass(VkrContext *c)
     c->in_pass = 0;
 }
 
+static int is_pillarboxed(const VkrContext *c)
+{
+    return c->squeeze_all > 0.5f && c->squeeze_all < 1.5f;
+}
+
+/* What the shaders multiply x with (squeeze2d; every vertex when squeeze_all
+ * is set). Menu fill: a little over 1, which puts the menus' overscan strips
+ * just outside the target -- their backgrounds stop ~9 guest pixels short of
+ * both sides, black with bits of snowflakes in it (hidden by a TV; the
+ * pillarbox bars take the right one, see vkr_flip_submit). */
+static float squeeze_x(const VkrContext *c)
+{
+    return c->squeeze_all > 1.5f ? VKR_MENU_FILL : c->squeeze2d;
+}
+
+/* The vertex shaders' push constants from squeeze2d on: where x lands. */
+static void push_squeeze(VkrContext *c, const VkrDrawState *st)
+{
+    float sq[4] = {squeeze_x(c), c->squeeze_all, c->squeeze_all > 0.5f ? 0.0f : st->hud_shift,
+                   st->keep_edges ? 1.0f : 0.0f};
+    if (st->menu_3d && c->squeeze_all > 1.5f) {     /* true proportions, moved into place */
+        sq[0] = c->squeeze2d;
+        sq[2] = st->hud_shift;
+    } else if (st->menu_2d && c->squeeze_all < 0.5f && c->squeeze2d != 1.0f) {
+        sq[0] = VKR_MENU_FILL;
+        sq[2] = sq[3] = 0.0f;
+    }
+    vkCmdPushConstants(c->cmd, c->layout, VK_SHADER_STAGE_VERTEX_BIT, 48, 16, sq);
+}
+
 /* Draws and clears stay inside the NV2A clip rectangle; the target stays the
  * whole surface (a smaller clip must not recreate it mid-frame). */
 static void apply_scissor(VkrContext *c)
@@ -2032,11 +2064,11 @@ static void apply_scissor(VkrContext *c)
     if (y + h > c->h) h = c->h - y;
     if (c->scale != 1.0f || c->scale_x != 1.0f) {   /* guest pixels -> target pixels */
         /* Pillarbox: the guest frame is the 4:3 middle of the target. */
-        float sx = c->squeeze_all > 0.5f ? c->scale : c->scale_x;
-        float ox = c->squeeze_all > 0.5f ? ((float)c->sw - (float)c->w * c->scale) * 0.5f : 0.0f;
-        uint32_t x1 = (uint32_t)(ox + (float)(x + w) * sx + 0.5f);
+        float sx = c->squeeze_all > 1.5f ? c->scale_x * VKR_MENU_FILL : is_pillarboxed(c) ? c->scale : c->scale_x;
+        float ox = c->squeeze_all > 0.5f ? ((float)c->sw - (float)c->w * sx) * 0.5f : 0.0f;
+        uint32_t x1 = (uint32_t)fmaxf(ox + (float)(x + w) * sx + 0.5f, 0.0f);
         uint32_t y1 = (uint32_t)((float)(y + h) * c->scale + 0.5f);
-        x = (uint32_t)(ox + (float)x * sx + 0.5f);
+        x = (uint32_t)fmaxf(ox + (float)x * sx + 0.5f, 0.0f);
         y = (uint32_t)((float)y * c->scale + 0.5f);
         if (x1 > c->sw) x1 = c->sw;
         if (y1 > c->sh) y1 = c->sh;
@@ -2577,11 +2609,7 @@ int vkr_draw(VkrContext *c, const VkrVertex *v, uint32_t nverts,
     pcv[4] = st->u.fog_param[0]; pcv[5] = st->u.fog_param[1];
     pcv[6] = st->point_size * c->scale; pcv[7] = st->point_params ? c->scale : 0.0f;
     vkCmdPushConstants(c->cmd, c->layout, VK_SHADER_STAGE_VERTEX_BIT, 0, 32, pcv);
-    {
-        float sq[4] = {c->squeeze2d, c->squeeze_all, c->squeeze_all > 0.5f ? 0.0f : st->hud_shift,
-                       st->keep_edges ? 1.0f : 0.0f};
-        vkCmdPushConstants(c->cmd, c->layout, VK_SHADER_STAGE_VERTEX_BIT, 48, 16, sq);
-    }
+    push_squeeze(c, st);
     pcf[0] = st->alpha_func; pcf[1] = st->alpha_ref;
     {
         /* W-buffering: depth is the interpolated clip w in depth-buffer
@@ -2727,11 +2755,7 @@ int vkr_draw_vsh(VkrContext *c, const float *in, uint32_t nverts, uint32_t nin,
     pcv[4] = st->u.fog_param[0]; pcv[5] = st->u.fog_param[1];
     pcv[6] = st->point_size * c->scale; pcv[7] = st->point_params ? c->scale : 0.0f;
     vkCmdPushConstants(c->cmd, c->layout, VK_SHADER_STAGE_VERTEX_BIT, 0, 32, pcv);
-    {
-        float sq[4] = {c->squeeze2d, c->squeeze_all, c->squeeze_all > 0.5f ? 0.0f : st->hud_shift,
-                       st->keep_edges ? 1.0f : 0.0f};
-        vkCmdPushConstants(c->cmd, c->layout, VK_SHADER_STAGE_VERTEX_BIT, 48, 16, sq);
-    }
+    push_squeeze(c, st);
     pcu[0] = vb / 16; pcu[1] = nin ? nin : 1; pcu[2] = po / 16; pcu[3] = co / 16;
     vkCmdPushConstants(c->cmd, c->layout, VK_SHADER_STAGE_VERTEX_BIT, 32, 16, pcu);
     {
@@ -2792,10 +2816,11 @@ int vkr_draw_vsh(VkrContext *c, const float *in, uint32_t nverts, uint32_t nin,
 }
 
 /* Widescreen target: 1 = pillarbox (narrow every vertex to the 4:3 middle),
- * 0 = widescreen (only 2D ones). */
+ * 2 = the 4:3 picture stretched over the whole target, 0 = widescreen
+ * (narrow only 2D ones). */
 void vkr_set_pillarbox(VkrContext *c, int on)
 {
-    float v = on && c->squeeze2d != 1.0f ? 1.0f : 0.0f;
+    float v = on && c->squeeze2d != 1.0f ? (on == 2 ? 2.0f : 1.0f) : 0.0f;
     if (v != c->squeeze_all) {
         c->squeeze_all = v;
         apply_scissor(c);
@@ -2945,7 +2970,7 @@ static void crt_pass(VkrContext *c, VkImage src)
             VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
 
     /* The picture: the 4:3 middle when pillarboxed, else the whole target. */
-    pc.rect[2] = c->squeeze_all > 0.5f ? (float)c->w * c->scale : (float)c->sw;
+    pc.rect[2] = is_pillarboxed(c) ? (float)c->w * c->scale : (float)c->sw;
     pc.rect[3] = (float)c->sh;
     pc.rect[0] = ((float)c->sw - pc.rect[2]) * 0.5f;
     pc.rect[1] = 0.0f;
@@ -3334,7 +3359,7 @@ static int flip_submit(VkrContext *c)
         cap_drop(c);                     /* a readback in the middle of a frame: what is captured is not all of it */
     if (!begin_cmd(c)) return -1;
     frame = c->resolved ? c->resolved : c->color;
-    if (c->squeeze_all > 0.5f) {
+    if (is_pillarboxed(c)) {
         /* Pillarboxed frame: the bars are black (nothing draws there).
          * The right bar also takes the menus' overscan strip: SSX 3's menu
          * backgrounds stop ~9 guest pixels short of x = 640 (hidden by a TV's

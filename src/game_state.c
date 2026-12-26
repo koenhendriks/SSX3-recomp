@@ -353,6 +353,25 @@ int ssx3_RiderPos(int i, float out[3])
     return isfinite(out[0]) && isfinite(out[1]) && isfinite(out[2]);
 }
 
+/* The menus' riders (Select Character, Equip Gear, ...; 1 = player 2's):
+ * where the page stands rider i, world space. They are no riders of the
+ * manager above but slots of 0xCD0 bytes at [[0x369534]+0x6C]+0xB0
+ * (sub_00082B40): +0 the character (0-9, else empty), +0xC30 the position
+ * (set by sub_000818C0). 0 when there is none. */
+int ssx3_MenuRiderPos(int i, float out[3])
+{
+    uint32_t g = MEM32(VA(0x00369534)), b;
+    if (i < 0 || i > 1 || !guest_ok(g) || !guest_ok(b = MEM32(g + 0x6C)))
+        return 0;
+    b += 0xB0 + 0xCD0 * (uint32_t)i;
+    if (MEM32(b) > 9)
+        return 0;
+    out[0] = MEMF(b + 0xC30);
+    out[1] = MEMF(b + 0xC34);
+    out[2] = MEMF(b + 0xC38);
+    return isfinite(out[0]) && isfinite(out[1]) && isfinite(out[2]);
+}
+
 int ssx3_PlayerPos(float out[3])
 {
     return ssx3_RiderPos(0, out);

@@ -93,7 +93,7 @@ starts it.
 
 | | |
 |---|---|
-| **True widescreen.** The game's camera projection is widened to your monitor's shape, so you see more of the mountain instead of a stretched picture. The race HUD moves to the screen edges (or stays in the 4:3 middle, your choice); menus are pillarboxed. | ![Metro City in 16:9](docs/screenshots/47-metro-city-16x9.jpg) |
+| **True widescreen.** The game's camera projection is widened to your monitor's shape, so you see more of the mountain instead of a stretched picture. The race HUD moves to the screen edges (or stays in the 4:3 middle, your choice); menus are pillarboxed, or stretched to fill the screen if you turn that on. | ![Metro City in 16:9](docs/screenshots/47-metro-city-16x9.jpg) |
 | **Native resolution.** The Vulkan renderer draws at your monitor's height (1080p, 1440p, 4K; Gravitude on Peak 3 here) while the game itself still sees 640x480. **Anti-aliasing** (up to 8x MSAA, cut-out edges like trees and fences included) and **anisotropic filtering** with mipmaps for every texture keep it clean. | ![Gravitude in 16:9](docs/screenshots/48-gravitude-16x9.jpg) |
 | **HD textures.** Bl4ckH4nd's HD texture pack for the PS2 version ([gbatemp](https://gbatemp.net/threads/my-ps2-packs.621422/)) is included: the renderer swaps each matched texture for its HD version, mipmaps included. Left: the original; right: HD. | ![HD textures](docs/screenshots/45-hd-textures.png) |
 | **Every event on every peak**: all races, slopestyle, big air and super pipe (here The Junction at night), plus the peak runs. **Longer view and sharper shadows**: draw distance up to 2x the original (pulled in by itself where the game's render lists would overflow) and rider shadows drawn on the GPU at up to 8x the original resolution. | ![The Junction](docs/screenshots/49-the-junction-16x9.jpg) |
@@ -193,6 +193,7 @@ passed as an argument, `ssx3_recomp.exe RECOMP_MSAA=8`):
 | `RECOMP_ANISO` | `16` | anisotropic filtering (`0` = trilinear); the game's textures also get mip chains (`RECOMP_TEX_MIPS=0` turns those off) |
 | `RECOMP_DRAW_DIST` | `1.5` | view distance in races, times the original (`1` = original, up to `2`) |
 | `RECOMP_HUD_EDGES` | `1` | widescreen: the race HUD at the screen edges instead of the 4:3 middle (`0` = middle); `RECOMP_HUD_MARGIN` insets it (% of the way) |
+| `RECOMP_MENU_STRETCH` | `0` | `1` = menus fill the screen in widescreen: the 4:3 menus, loading screens, movies, station prompts and pause menu are stretched over the whole width instead of black bars at the sides (the riders in the menus keep their proportions; races do not change). Also in the F1 menu |
 | `RECOMP_SHADOW_RES` | `4` | rider shadow maps drawn on the GPU at this times 128x128 (`1`, `4`, `8`; `0` = the old software path) |
 | `RECOMP_FAST_BOOT` | `4` | the title's intro wait and the "Checking hard disk" screen run this many times faster (`0` = off); boot to the main menu ~4.6 s instead of ~12.7 s |
 | `RECOMP_AUDIO_CHANNELS` | `2` | `6` = 5.1 surround output (the game mixes front, centre and rear speakers; Windows); stereo uses a proper downmix |

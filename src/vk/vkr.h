@@ -50,6 +50,8 @@ typedef struct {
     int      point_sprite;          /* stage 3 coordinates = gl_PointCoord */
     float    hud_shift;             /* NDC x offset of 2D vertices (HUD anchored to an edge) */
     int      keep_edges;            /* 2D vertices on the screen edges stay there (full-width passes) */
+    int      menu_2d;               /* 2D of a menu over the race: stretched like menus without one */
+    int      menu_3d;               /* a rider in a stretched menu: not stretched, moved by hud_shift */
     int      clip2d;                /* discard outside the guest screen (2D, widescreen) */
     /* Stencil (NV2A STENCIL_*; func GL enum 0x200..0x207, ops GL enums) */
     int      stencil_test;
@@ -126,7 +128,10 @@ void vkr_scene_set(VkrContext *c, const VkrScene *s);
 /* Run the scene pass now (before the HUD); once per frame, after vkr_scene_set. */
 void vkr_scene_run(VkrContext *c);
 
-/* RECOMP_WIDESCREEN target: 1 = show the 4:3 picture pillarboxed (menus). */
+/* RECOMP_WIDESCREEN target: 1 = show the 4:3 picture pillarboxed (menus),
+ * 2 = stretched over the whole target (RECOMP_MENU_STRETCH), without the
+ * outer 10 of its 640 pixels on each side: x times VKR_MENU_FILL. */
+#define VKR_MENU_FILL (640.0f / 620.0f)
 void vkr_set_pillarbox(VkrContext *c, int on);
 /* Target shape, width / height (> 4:3 = widescreen); applies at the next
  * vkr_set_target. */

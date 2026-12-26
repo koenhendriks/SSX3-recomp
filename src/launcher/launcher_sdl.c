@@ -218,7 +218,7 @@ static void ini_save(void)
 
 static char s_path[PATH_MAX];
 static int s_res, s_aspect, s_msaa, s_aniso, s_drawdist, s_shadows;
-static int s_crt, s_hdtex, s_hudedges, s_skipintro, s_fastboot, s_debugmenu, s_moneycheat;
+static int s_crt, s_hdtex, s_hudedges, s_menustretch, s_skipintro, s_fastboot, s_debugmenu, s_moneycheat;
 static int s_ink, s_ink_color = 4, s_ink_sharpen = 4, s_ink_lines = 4;   /* Ink & Color; k_pct indices */
 static int s_fullscreen, s_fps, s_mblur, s_cam, s_lang;
 static int s_loglevel = 2;
@@ -421,6 +421,7 @@ static void load_settings(void)
     s_cam = ini_int("modern_camera", 0);
     s_hdtex = ini_int("hd_textures", 1);
     s_hudedges = ini_int("hud_edges", 1);
+    s_menustretch = ini_int("menu_stretch", 0);
     s_skipintro = ini_int("skip_intro", 1);
     s_fastboot = ini_int("fast_boot", 1);
     s_debugmenu = ini_int("debug_menu", 0);
@@ -450,6 +451,7 @@ static void save_settings(void)
     ini_set_int("modern_camera", s_cam);
     ini_set_int("hd_textures", s_hdtex);
     ini_set_int("hud_edges", s_hudedges);
+    ini_set_int("menu_stretch", s_menustretch);
     ini_set_int("skip_intro", s_skipintro);
     ini_set_int("fast_boot", s_fastboot);
     ini_set_int("debug_menu", s_debugmenu);
@@ -480,6 +482,7 @@ static void reset_settings(void)
     s_cam = 0;
     s_hdtex = 1;
     s_hudedges = 1;
+    s_menustretch = 0;
     s_skipintro = 1;
     s_fastboot = 1;
     s_debugmenu = 0;
@@ -968,6 +971,7 @@ static void play(void)
     env_set("RECOMP_CAM", s_cam ? "1" : NULL);
     env_set("RECOMP_HDTEX", s_hdtex ? NULL : "0");
     env_set("RECOMP_HUD_EDGES", s_hudedges ? NULL : "0");
+    env_set("RECOMP_MENU_STRETCH", s_menustretch ? "1" : NULL);
     env_set("RECOMP_INK", s_ink ? "1" : NULL);
     env_set("RECOMP_INK_COLOR", s_ink ? pick(k_pct, N(k_pct), s_ink_color) : NULL);
     env_set("RECOMP_INK_SHARPEN", s_ink ? pick(k_pct, N(k_pct), s_ink_sharpen) : NULL);
@@ -1352,6 +1356,8 @@ static int draw_form(int *want_play)
     checkbox(L, y, 440, "HD textures (Bl4ckH4nd's HD texture pack)", &s_hdtex);
     y += 24;
     checkbox(L, y, 440, "HUD at the screen edges (widescreen)", &s_hudedges);
+    y += 24;
+    checkbox(L, y, 480, "Menus fill the screen (stretched, no black bars)", &s_menustretch);
     y += 24;
     checkbox(L, y, 440, "Fullscreen (F11 toggles in game)", &s_fullscreen);
     y += 24;

@@ -884,6 +884,22 @@ All env defaults are set in `src/main.c` only when unset, so a run can override 
   camera's aspect next to the picture's: they must be equal. Probe:
   work\probe\resize.ps1. Finding it: RECOMP_DUMP_CONSTS=1
   (each program's constants), RECOMP_VSH_DUMP=N (disassemble N programs).
+- MENUS FILL THE SCREEN (2026-12-26, issue #48, off by default):
+  RECOMP_MENU_STRETCH=1 (launcher.ini menu_stretch, F1 menu, live) stretches
+  whatever would be pillarboxed (fill_state: vkr_set_pillarbox 2 instead of 1;
+  squeeze_all 2: every x times VKR_MENU_FILL = 640/620, because the menus'
+  backgrounds stop ~9 guest px short of both sides). Races, briefings
+  and results have no bars and do not change; the pause menu and its pages
+  (ssx3_PauseMenuUp: MCOMM art over the whole 4:3 screen) have their 2D
+  stretched the same (menu_2d) over the race, which stays in widescreen.
+  Nothing in the game changes. The
+  riders in the menus keep their proportions (menu_rider, vkr_backend.c;
+  push_squeeze, vkr.c): the 3D in the frontend is only the rider and board
+  programs (E9FDBED0, 5D983485; view x projection in v12-v15, bones in world
+  space in c[61]+), scaled about where the page stands the rider --
+  ssx3_MenuRiderPos, slots of 0xCD0 bytes at [[0x369534]+0x6C]+0xB0, position
+  +0xC30 (from a table per screen, e.g. 0x28A830 = 136,-250,-82). With the
+  vertex programs on the CPU (RECOMP_GPU_VSH=0) they are stretched too.
 - DEBUG QUICK START MENU (2026-10-16): RECOMP_DEBUG_MENU=1 -- the retail
   "quick start" menu (Xbox PAL code 0009C7C2 = 01: the title handler
   sub_0009C7A0 stores 1 instead of 0 at obj+0x18, done by a _gen wrapper).
