@@ -5,6 +5,10 @@ item is worked on by one subagent in its own workspace, then reviewed, merged
 and tested together before a release. Player reports are private: only their
 number and the finding are written here, never logs, names or paths.
 
+When everything is done (Prio 1-3 finished, or what is left can no longer be worked on), all
+work is pushed and no agent runs: stop the loop and shut the PC down (owner, 2026-12-26).
+Stopping early for the usage limit is not "done": no shutdown then.
+
 States: todo / working / review / merged / released / blocked / not a bug.
 
 ## Prio 1: assigned issues (then a release)
@@ -13,7 +17,7 @@ States: todo / working / review / merged / released / blocked / not a bug.
 |---|---|---|---|
 | #47 | World and riders squeezed since v0.2.8 | merged | the console's widescreen flag made the game widen its camera on top of ours (v0.2.9-v1.1.0, every wide shape). Checked: camera vs picture aspect in 25 window/setting combinations, Select Character before/after. Not checked: split screen, real fullscreen |
 | #48 | Option: menus stretched to the full width | merged | `RECOMP_MENU_STRETCH`, off by default, live in F1; riders in menus keep their proportions. Not tested: transport prompt, Buy Gear, results screens; Linux launcher not compiled |
-| #51 | HUD jumping (points counter, "late spin", Super Uber bar) | working | branch fix/51-hud |
+| #51 | HUD jumping (points counter, "late spin", Super Uber bar) | merged | each element's side now comes from the game's own layout table (src/hud_place.c) instead of a guess from its box. Jumps per ~85 s ride: slopestyle 116 -> 0, race 57 -> 0, big air 25 -> 0; also 0 on NTSC-U |
 | PR #52 | merc1er: high FPS re-runs the captured frame instead of redrawing it | merged | sound; 6 fixes on top, among them a crash that was already in v1.1.0 (HD textures off above 60 FPS). At 240: 60.1 game frames and 240.1 images a second (before: 59.3 / 228.7). Not tested: AMD/Intel, older drivers |
 
 ## Prio 2: player reports since v1.0.0 (then a release)
@@ -33,11 +37,6 @@ Not triaged yet.
 | #44 | Build fails at GetModuleFileNameA | todo | |
 | #46 | Steam Deck | todo | |
 
-## Found on the way, not started
-
-- Split screen in widescreen shows a differently tinted 4:3 band in the middle (seen while
-  testing #48, there without it too).
-
 ## Needs a real Linux machine
 
 Nothing yet.
@@ -54,3 +53,5 @@ Nothing yet.
   validation messages (missing TRANSFER_SRC on the upload buffers, overlapping push-constant
   ranges, ...), the same with and without the PR.
 - 2026-12-26: #48 merged locally.
+- 2026-12-26: #51 merged locally, with a fix for the tinted band in widescreen split screen.
+  Test rides from now on: races and freestyle on the AI rider, no super pipe (owner).
