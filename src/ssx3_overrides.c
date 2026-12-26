@@ -187,6 +187,21 @@ int ssx3_WidescreenNow(void)
     return ssx3_InGame() && !ssx3_FullScreenPanelUp();
 }
 
+/* RECOMP_MENU_STRETCH=1 (default off): what is pillarboxed -- the menus,
+ * loading screens, movies and MCOMM prompts -- fills the screen instead. */
+static volatile int s_menu_stretch = -1;
+
+int ssx3_LiveMenuStretchOn(void)
+{
+    if (s_menu_stretch < 0) {
+        const char *e = getenv("RECOMP_MENU_STRETCH");
+        s_menu_stretch = e && *e && *e != '0';
+    }
+    return s_menu_stretch;
+}
+
+void ssx3_LiveMenuStretch(int on) { s_menu_stretch = on != 0; }
+
 /*
  * Fast boot (RECOMP_FAST_BOOT, default on; =N sets the speed, 0 = off). On
  * a PC the loads are short (a race loads in ~0.6 s); what keeps the player
@@ -1251,6 +1266,35 @@ static int ssx3_FullScreenPanelUp(void)
 {
     uint32_t vt = s_ingame_menu_vt;
     return (vt == VA(0x00298650) || vt == VA(0x00298788)) && ssx3_InGameMenuUp();
+}
+
+/* The pause menu, or a page or dialog opened from it (Audio, Options, Quit):
+ * 4:3 art over the whole screen as well, but the race stays in widescreen
+ * behind it (it shows through as the menu opens and closes). Briefings and
+ * results are panels, not pages. Asked once a frame, by vkr_backend.c for
+ * RECOMP_MENU_STRETCH: the pages follow each other within PAUSE_GAP frames. */
+#define PAUSE_GAP 30
+int ssx3_PauseMenuUp(void)
+{
+    static int paused, gap;
+    if (!ssx3_InGameMenuUp()) {
+        if (++gap > PAUSE_GAP)
+            paused = 0;
+        return 0;
+    }
+    gap = 0;
+    switch (s_ingame_menu_vt) {
+    case VA(0x002981D8):
+        paused = 1;
+        break;
+    case VA(0x00297E30): case VA(0x00297F68): case VA(0x00297E98):  /* briefings */
+    case VA(0x002984B0): case VA(0x00298378): case VA(0x00298448):  /* results */
+        paused = 0;
+        break;
+    default:
+        break;
+    }
+    return paused;
 }
 
 /* Forget the remembered menu once it has closed (or is no longer that

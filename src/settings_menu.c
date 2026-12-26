@@ -45,6 +45,8 @@ extern void ssx3_LiveShadows(int on);
 extern int ssx3_LiveShadowsOn(void);
 extern void ssx3_LiveHudEdges(int on);
 extern int ssx3_LiveHudEdgesOn(void);
+extern void ssx3_LiveMenuStretch(int on);            /* ssx3_overrides.c */
+extern int ssx3_LiveMenuStretchOn(void);
 extern void ssx3_LiveDrawDistSet(float mul);         /* ssx3_overrides.c */
 extern void ssx3_DrawDist(float *setting, float *in_use);
 extern int ssx3_BoostCheatToggle(void);
@@ -66,7 +68,7 @@ extern int ssx3_AutopilotOn(void);
 
 enum {
     I_RES, I_MSAA, I_ANISO, I_DRAW, I_SHADOWS, I_SHADOWQ, I_HDTEX, I_MBLUR, I_CRT, I_CAM,
-    I_HUD, I_FPS, I_FULL, I_FRATE, I_AUDIO, I_LOG, I_BOOST, I_AUTO, I_SAVE, I_CLOSE, I_COUNT
+    I_HUD, I_MENUS, I_FPS, I_FULL, I_FRATE, I_AUDIO, I_LOG, I_BOOST, I_AUTO, I_SAVE, I_CLOSE, I_COUNT
 };
 
 static const char *const k_onoff[] = {"Off", "On"};
@@ -102,6 +104,7 @@ static const struct item {
     [I_CRT]     = {"CRT filter", "crt", k_onoff, 2, 0},
     [I_CAM]     = {"Modern camera", "modern_camera", k_onoff, 2, 0},
     [I_HUD]     = {"HUD at screen edges", "hud_edges", k_onoff, 2, 0, 1},
+    [I_MENUS]   = {"Menus fill screen", "menu_stretch", k_onoff, 2, 0},
     [I_FPS]     = {"FPS counter", "fps_counter", k_onoff, 2, 0},
     [I_FULL]    = {"Fullscreen", "fullscreen", k_onoff, 2, 0},
     [I_FRATE]   = {"Frame rate", "frame_rate", k_frate, 6, 1},
@@ -194,6 +197,7 @@ static void read_current(void)
     s_val[I_CRT] = env_on("RECOMP_CRT", 0);
     s_val[I_CAM] = ssx3_LiveCameraOn();
     s_val[I_HUD] = ssx3_LiveHudEdgesOn();
+    s_val[I_MENUS] = ssx3_LiveMenuStretchOn();
     s_val[I_FPS] = xbox_FramebufferFpsOverlayOn();
     s_val[I_FULL] = xbox_FramebufferIsFullscreen();
     s_val[I_AUDIO] = env_int("RECOMP_AUDIO_CHANNELS", 2) >= 6;
@@ -270,6 +274,7 @@ static void apply(int i)
     case I_CRT:    ssx3_LiveRender(4, v); break;
     case I_CAM:    ssx3_LiveCamera(v); break;
     case I_HUD:    ssx3_LiveHudEdges(v); break;
+    case I_MENUS:  ssx3_LiveMenuStretch(v); break;
     case I_FPS:    xbox_FramebufferSetFpsOverlay(v); break;
     case I_FULL:   xbox_FramebufferSetFullscreen(v); break;
     case I_LOG:    log_set_level(LOG_ERROR - v); break;

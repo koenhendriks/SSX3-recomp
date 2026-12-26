@@ -234,7 +234,7 @@ void main()
      * except vertices on the screen's left/right edge (full-screen quads:
      * fades, colour/blur passes), which stay at the edges of the 16:9 frame. */
     if (pc.squeeze_all > 0.5)
-        ndc.x *= pc.squeeze2d;
+        ndc.x = ndc.x * pc.squeeze2d + pc.hud_shift;   /* shift: a rider in stretched menus */
     else if (w == 1.0 && (pc.keep_edges < 0.5 || abs(ndc.x) < 0.999))
         ndc.x = ndc.x * pc.squeeze2d + pc.hud_shift;   /* HUD at the edges (vkr_backend.c) */
     /* Back to clip space: the program divided by w with RCC, whose
