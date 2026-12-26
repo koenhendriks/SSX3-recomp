@@ -152,7 +152,7 @@ struct VkrContext {
         int ncmd;                       /* allocated */
         uint32_t users;                 /* slots whose submit runs its command buffers (bit i: fr[i]) */
     } cap_set[2];
-    int cap_on;                     /* frames are captured (vkr_hf_capture) */
+    int cap_off;                    /* no memory for the sets: frames are not captured */
     int cap_state;                  /* 0 none, 1 this frame is being captured, 2 captured: vkr_hf_replay runs it */
     int cap_cur;                    /* this frame's set */
     int cap_n;                      /* passes captured */
@@ -1657,9 +1657,6 @@ void vkr_destroy(VkrContext *c)
 static void end_pass(VkrContext *c);
 static void cap_drop(VkrContext *c);
 
-/* Submit what has been recorded and wait for it. Texture uploads are in
- * there: dropping the commands left those textures without content, and
- * they stayed cached that way (magenta HUD in races after a resize). */
 /* The frame being captured, or the captured one, is not kept: its images
  * are drawn draw by draw (the caller's own replay). */
 static void cap_drop(VkrContext *c)
@@ -1667,6 +1664,9 @@ static void cap_drop(VkrContext *c)
     c->cap_state = 0;
 }
 
+/* Submit what has been recorded and wait for it. Texture uploads are in
+ * there: dropping the commands left those textures without content, and
+ * they stayed cached that way (magenta HUD in races after a resize). */
 static int flush_wait(VkrContext *c)
 {
     VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO};
@@ -3474,9 +3474,11 @@ static int flip_submit(VkrContext *c)
         /* The captured frame is whole: its images run it again. */
         c->cap_end = c->buf_used;
         c->cap_tab = 0;
-        c->cap_set[c->cap_cur].users |= 1u << slot;
         c->cap_state = c->cap_n > 0 ? 2 : 0;
     }
+    /* also a frame whose capture was dropped: its draws still read the set */
+    if (c->buf == c->cap_set[c->cap_cur].buf)
+        c->cap_set[c->cap_cur].users |= 1u << slot;
     pthread_mutex_lock(&c->lock);
     c->fr[slot].busy = 1;
     pthread_mutex_unlock(&c->lock);
@@ -3609,10 +3611,9 @@ void vkr_hf_capture(VkrContext *c, int on)
     struct VkrCap *s = &c->cap_set[c->cap_cur ^ 1];
     void *map;
     int i;
-    c->cap_on = on;
     c->cap_state = 0;
     c->cap_n = 0; c->cap_ndraw = 0; c->cap_last = -1; c->cap_tab = 0;
-    if (!on || c->recording || c->in_pass || c->buf_used)
+    if (!on || c->cap_off || c->recording || c->in_pass || c->buf_used)
         return;
     /* The other set: this one is read by images that may still be in
      * flight. That one's are two game frames old: done, or nearly. */
@@ -3629,7 +3630,12 @@ void vkr_hf_capture(VkrContext *c, int on)
                          | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
                          | VK_BUFFER_USAGE_TRANSFER_SRC_BIT
                          | VK_BUFFER_USAGE_TRANSFER_DST_BIT, &s->buf, &s->mem, &map)) {
-            s->buf = VK_NULL_HANDLE;
+            /* not tried again: every image is drawn from now on */
+            vkDestroyBuffer(c->dev, s->buf, NULL);
+            vkFreeMemory(c->dev, s->mem, NULL);
+            s->buf = VK_NULL_HANDLE; s->mem = VK_NULL_HANDLE;
+            c->cap_off = 1;
+            fprintf(stderr, "[VKR] no memory to keep frames: the images between are drawn again\n");
             return;
         }
         s->map = (uint8_t *)map;
