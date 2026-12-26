@@ -22,7 +22,7 @@ Windows copy C:\Code\Xbox\v18 (WIN_DEST=/mnt/c/Code/Xbox/v18 scripts/sync-window
   keeps its name), used by src/vk.
 
 ## Progress log
-- kernel_xbox.c: upstream's EEPROM (our #216 as merged). XC_VIDEO flags are now opt-in upstream (RECOMP_VIDEO_WIDESCREEN / RECOMP_VIDEO_480P); we set WIDESCREEN|HDTV before -> main.c must default both to 1.
+- kernel_xbox.c: upstream's EEPROM (our #216 as merged). XC_VIDEO flags are now opt-in upstream (RECOMP_VIDEO_WIDESCREEN / RECOMP_VIDEO_480P); we set WIDESCREEN|HDTV before -> main.c must default both to 1. (Wrong for widescreen, issue #47: before v0.17 the toolkit's flag values were 0x01/0x02, which XAPI's `raw >> 16` dropped, so the game never saw them. Now off.)
 - src/vk/vkr_backend.c: include nv2a_exec_backend.h, type Nv2aExecBackend (TODO when building).
 - nv2a_vsh_interp.c: ours whole (upstream: own decoder bc4ccb5, our #210, a trace; header unchanged).
 - kernel_bridge.c: upstream whole + our software-method trap path (in both timer loops), xbox_TimerLastFire, xbox_KeSetEventFromHost, xbox_io_log, xbox_GuestCpuInfo; NoPreempt/loop-yield as names over upstream's scheduler. Dropped: our guest lock, CS keep-CPU, fair yield, priority trace, KEVENT_WATCH, DPC trace.

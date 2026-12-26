@@ -1012,10 +1012,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     /*     Toolkit v0.18: "paced" is the 60 Hz vblank schedule on the
      *     performance counter; "1" is the old 10 ms tick (~50 Hz there). */
     if (!getenv("RECOMP_VBLANK"))        _putenv_s("RECOMP_VBLANK", "paced");
-    /*   RECOMP_VIDEO_WIDESCREEN / _480P: the EEPROM video flags the port has
-     *     always reported (widescreen + HDTV); opt-in in the toolkit since
-     *     v0.18. */
-    if (!getenv("RECOMP_VIDEO_WIDESCREEN")) _putenv_s("RECOMP_VIDEO_WIDESCREEN", "1");
+    /*   RECOMP_VIDEO_480P: the EEPROM's 480p flag. Its widescreen flag
+     *     (RECOMP_VIDEO_WIDESCREEN, off) stays off: with it SSX 3 makes its
+     *     own 16:9 camera for a TV that stretches 4:3, on top of
+     *     RECOMP_WIDESCREEN -- riders and world 3/4 as wide everywhere
+     *     (issue #47). */
     if (!getenv("RECOMP_VIDEO_480P"))    _putenv_s("RECOMP_VIDEO_480P", "1");
     /*   RECOMP_VBLANK_SYNC=display: the vblank grid locks to the display's
      *     refreshes on a 60/120/240 Hz display (free otherwise); "free" =
