@@ -14,6 +14,7 @@ States: todo / working / review / merged / released / blocked / not a bug.
 | #47 | World and riders squeezed since v0.2.8 | working | branch fix/47-aspect |
 | #48 | Option: menus stretched to the full width | working | branch fix/48-menus; shares the pillarbox code with #47 |
 | #51 | HUD jumping (points counter, "late spin", Super Uber bar) | working | branch fix/51-hud |
+| PR #52 | merc1er: high FPS re-runs the captured frame instead of redrawing it | working | review, test, fix what is missing; branch fix/pr52 on the PR's head |
 
 ## Prio 2: player reports since v1.0.0 (then a release)
 
@@ -32,9 +33,6 @@ Not triaged yet.
 | #44 | Build fails at GetModuleFileNameA | todo | |
 | #46 | Steam Deck | todo | |
 
-Open PR: #52 (merc1er, high-FPS renderer rework) is for the owner to decide;
-keep other renderer changes small so it stays mergeable.
-
 ## Needs a real Linux machine
 
 Nothing yet.
@@ -42,3 +40,4 @@ Nothing yet.
 ## Log
 
 - 2026-12-26: loop started; three workspaces made; Prio 1 handed to three agents.
+- 2026-12-26: the owner added open PR #52 to Prio 1; fourth agent.
