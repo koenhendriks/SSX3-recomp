@@ -3698,8 +3698,10 @@ int vkr_hf_prev(VkrContext *c, int i, const float *prev_in, uint32_t in_bytes, c
     pk = reuse ? c->cap_pk_off : end;
     if (!reuse)
         end = pk + (uint32_t)sizeof c->cap_pk;
-    if (end > VKR_BUF_BYTES)
-        return 0;                                           /* no room: this draw unblended */
+    if (end > VKR_BUF_BYTES) {                              /* no room: some draws blended and some */
+        cap_drop(c);                                        /* not would tear the scene apart */
+        return 0;
+    }
     memcpy(s->map + pi, prev_in, in_bytes);
     if (!reuse) {
         memcpy(s->map + pk, prev_const, sizeof c->cap_pk);
