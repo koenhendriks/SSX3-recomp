@@ -46,7 +46,7 @@
 
 enum {
     ID_PATH = 100, ID_BROWSE, ID_STATUS,
-    ID_RES, ID_ASPECT, ID_MSAA, ID_ANISO, ID_DRAWDIST, ID_SHADOWS, ID_AUDIO, ID_PACING, ID_PACENOTE, ID_FRAMERATE, ID_HUDEDGES, ID_FULLSCREEN, ID_CRT,
+    ID_RES, ID_ASPECT, ID_MSAA, ID_ANISO, ID_DRAWDIST, ID_SHADOWS, ID_AUDIO, ID_PACING, ID_PACENOTE, ID_FRAMERATE, ID_HUDEDGES, ID_MENUSTRETCH, ID_FULLSCREEN, ID_CRT,
     ID_MBLUR, ID_CAM, ID_FPS, ID_HDTEX,
     ID_SKIPINTRO, ID_FASTBOOT, ID_DEBUGMENU, ID_MONEY, ID_UPDATES, ID_LOGLEVEL,
     ID_PAD0, ID_PAD1, ID_PAD2, ID_PAD3, ID_KEYS,
@@ -343,7 +343,8 @@ static const struct { int id, combo; const char *key; int def; } k_settings[] = 
     {ID_FULLSCREEN, 0, "fullscreen", 0}, {ID_CRT, 0, "crt", 0},
     {ID_MBLUR, 0, "motion_blur", 0},    {ID_CAM, 0, "modern_camera", 0},
     {ID_FPS, 0, "fps_counter", 0},      {ID_HDTEX, 0, "hd_textures", 1},
-    {ID_HUDEDGES, 0, "hud_edges", 1},   {ID_SKIPINTRO, 0, "skip_intro", 1},
+    {ID_HUDEDGES, 0, "hud_edges", 1},   {ID_MENUSTRETCH, 0, "menu_stretch", 0},
+    {ID_SKIPINTRO, 0, "skip_intro", 1},
     {ID_FASTBOOT, 0, "fast_boot", 1},   {ID_DEBUGMENU, 0, "debug_menu", 0},
     {ID_MONEY, 0, "money_cheat", 0},    {ID_UPDATES, 0, "check_updates", 1},
 };
@@ -574,6 +575,7 @@ static void play(void)
     SetEnvironmentVariableA("RECOMP_FPS_OVERLAY", setting(ID_FPS) ? "1" : NULL);
     SetEnvironmentVariableA("RECOMP_HDTEX", setting(ID_HDTEX) ? NULL : "0");
     SetEnvironmentVariableA("RECOMP_HUD_EDGES", setting(ID_HUDEDGES) ? NULL : "0");
+    SetEnvironmentVariableA("RECOMP_MENU_STRETCH", setting(ID_MENUSTRETCH) ? "1" : NULL);
     SetEnvironmentVariableA("RECOMP_SKIP_INTRO", setting(ID_SKIPINTRO) ? "1" : "0");
     SetEnvironmentVariableA("RECOMP_FAST_BOOT", setting(ID_FASTBOOT) ? NULL : "0");
     SetEnvironmentVariableA("RECOMP_DEBUG_MENU", setting(ID_DEBUGMENU) ? "1" : NULL);
@@ -1228,6 +1230,8 @@ static void build_advanced(void)
     LCHECK("Fullscreen (F11 toggles in game)", ID_FULLSCREEN, xa, ya);
     ya += 24;
     LCHECK("HUD at the screen edges (widescreen)", ID_HUDEDGES, xa, ya);
+    ya += 24;
+    LCHECK("Menus fill the screen (stretched, no black bars)", ID_MENUSTRETCH, xa, ya);
     ya += 24;
     LCHECK("FPS counter (F3 toggles in game)", ID_FPS, xa, ya);
     ya += 24;

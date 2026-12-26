@@ -75,6 +75,9 @@ extern double xbox_FrameVblankPop(void);
 extern void xbox_FrameVblankFlush(void);
 extern double xbox_VblankLastEdgeMs(void);
 extern int ssx3_WidescreenNow(void);
+extern int ssx3_LiveMenuStretchOn(void);
+extern int ssx3_PauseMenuUp(void);
+extern int ssx3_MenuRiderPos(int i, float out[3]);
 extern int ssx3_InGame(void);
 extern int ssx3_InGameMenuUp(void);
 extern float ssx3_Aspect(void);
@@ -669,7 +672,7 @@ static int pick_target(const Nv2aTarget *t, int *offscreen)
 
 static void fill_state(const Nv2aTarget *t, VkrDrawState *st)
 {
-    vkr_set_pillarbox(s_vk, !ssx3_WidescreenNow());
+    vkr_set_pillarbox(s_vk, ssx3_WidescreenNow() ? 0 : ssx3_LiveMenuStretchOn() ? 2 : 1);
     VkrUniforms *u = &st->u;
     int k;
     st->point_size = t->point_size;
@@ -1190,6 +1193,10 @@ static int      s_hud_menu;                    /* a menu was up this frame */
  * read keep the middle. -1: not decided yet (the first frame). */
 #define HUD_MENU_HOLD 30
 static int      s_hud_frame_menu = -1, s_hud_menu_hold;
+/* The pause menu (4:3 art over the whole screen) is up and stretched with the
+ * other menus (RECOMP_MENU_STRETCH), the race behind it as it was. Decided at
+ * the flip too, held only for the few frames in flight. */
+static int      s_menu_page;
 static double   s_hud_trace_t;
 
 /* The layout runs in widescreen in game; with a menu up its pieces are still
@@ -2810,7 +2817,9 @@ static int be_draw(const Nv2aTarget *t, uint32_t prim, const Nv2aVshOutput *v, u
                 if (v[q].pos[0] > mx) mx = v[q].pos[0];
             }
             st.keep_edges = mx - mn > gw * 0.9f;
-            st.clip2d = !offscreen && !st.keep_edges && n && v[0].pos[3] == 1.0f && ssx3_WidescreenNow();
+            st.menu_2d = !offscreen && s_menu_page;
+            st.clip2d = !offscreen && !st.keep_edges && !st.menu_2d && n && v[0].pos[3] == 1.0f
+                        && ssx3_WidescreenNow();
         }
         double t2;
         bind_textures(&st);
@@ -2896,6 +2905,44 @@ static void progs_flip(void)
     }
 }
 
+/* Menus stretched over the screen (RECOMP_MENU_STRETCH): the rider on Select
+ * Character, Equip Gear and the like is the one 3D thing in them, and keeps
+ * its proportions: it is not stretched, only moved with the page around it.
+ * The rider's program takes view x projection in its inputs 12-15 and the
+ * bones, in world space, in c[61] on; the point that stays put is where the
+ * page stands the rider (the same all through the idle animation), through
+ * that matrix. The game is frames ahead of this thread and may have the
+ * rider on the next screen's spot already: a position far from the bones
+ * being drawn is not this frame's, then the last one that fitted holds. A
+ * board shown next to the rider (Equip Gear) goes with it. */
+static void menu_rider(const float *in, const Nv2aVshProgram *p, VkrDrawState *st)
+{
+    static float at[3];
+    static int have;
+    const float *x, *w;
+    float q[3], cw;
+    int i;
+    if (ssx3_InGame() || !ssx3_LiveMenuStretchOn() || ssx3_Aspect() <= 4.0f / 3.0f + 0.01f
+        || !rider_program(p->hash) || p->in_slot[12] == 0xFF || p->in_slot[15] == 0xFF)
+        return;
+    for (i = 0; i < 2; i++) {           /* two riders in Multi Play */
+        if (ssx3_MenuRiderPos(i, q) && hypotf(q[0] - p->consts[61][3], q[1] - p->consts[62][3]) < 100.0f) {
+            memcpy(at, q, sizeof at);
+            have = 1;
+            break;
+        }
+    }
+    if (!have)
+        return;
+    x = in + 4 * p->in_slot[12]; w = in + 4 * p->in_slot[15];
+    cw = w[0] * at[0] + w[1] * at[1] + w[2] * at[2] + w[3];
+    if (!(cw > 1.0f))
+        return;
+    st->menu_3d = 1;
+    st->hud_shift = (x[0] * at[0] + x[1] * at[1] + x[2] * at[2] + x[3]) / cw
+                  * (VKR_MENU_FILL - 1.0f / (ssx3_Aspect() * 0.75f));
+}
+
 /* The draw with the vertex program left to the GPU. Declined (so the CPU
  * runs it and calls be_draw) for other surfaces, and while a trace that needs
  * the transformed vertices is on. */
@@ -2929,6 +2976,10 @@ static int be_draw_vsh(const Nv2aTarget *t, uint32_t prim, const float *in, uint
         fill_state(t, &st);
         st.topology = topo;
         st.keep_edges = 1;              /* 2D here only with the HUD layout off */
+        if (!offscreen) {
+            st.menu_2d = s_menu_page;
+            menu_rider(in, p, &st);
+        }
         if (s_gl_on < 0) s_gl_on = getenv("RECOMP_GLITCH_CATCH") != NULL;
         if (s_gl_on) gl_record(prim, n, NULL, offscreen, 1);
         bind_textures(&st);
@@ -3247,6 +3298,10 @@ static void be_flip(const Nv2aTarget *t)
     else if (s_hud_menu_hold > 0)
         s_hud_menu_hold--;
     s_hud_frame_menu = s_hud_menu_hold > 0;
+    if (ssx3_PauseMenuUp() && ssx3_LiveMenuStretchOn())
+        s_menu_page = 4;
+    else if (s_menu_page > 0)
+        s_menu_page--;
     s_spike_frame++;
     s_hud_order = 0;
     if (s_hud_trace_frame)
