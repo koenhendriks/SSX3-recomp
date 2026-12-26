@@ -133,7 +133,9 @@ static void xbe_line(const uint8_t *xbe, size_t size, const char *game_dir)
     uint32_t base, cert, off, id, ver;
     char name[41];
     int i;
-    if (!xbe || size < 0x200 || memcmp(xbe, "XBEH", 4)) {
+    if (!xbe)                           /* not found or unreadable: main.c says so */
+        return;
+    if (size < 0x200 || memcmp(xbe, "XBEH", 4)) {
         log_msg(LOG_WARN, "SYSTEM", "game folder %s: default.xbe has no XBE header", game_dir);
         return;
     }

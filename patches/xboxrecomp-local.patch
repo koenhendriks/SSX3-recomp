@@ -1241,7 +1241,7 @@ index 0000000..45b6a74
 +}
 +#endif
 diff --git a/src/kernel/kernel.h b/src/kernel/kernel.h
-index c2616e8..472f54b 100644
+index c2616e8..293e8c1 100644
 --- a/src/kernel/kernel.h
 +++ b/src/kernel/kernel.h
 @@ -632,6 +632,7 @@ void xbox_SetCrtLockTable(uint32_t table_va, uint32_t count);
@@ -1252,7 +1252,19 @@ index c2616e8..472f54b 100644
  VOID    __stdcall xbox_RtlLeaveCriticalSection(PRTL_CRITICAL_SECTION CriticalSection);
  VOID    __stdcall xbox_RtlInitializeCriticalSection(PRTL_CRITICAL_SECTION CriticalSection);
  
-@@ -1327,4 +1328,18 @@ int xbox_VblankAckHeld(void);
+@@ -1256,6 +1257,11 @@ VOID    __stdcall xbox_Unknown_42(void);
+ 
+ void xbox_log(int level, const char* subsystem, const char* fmt, ...);
+ 
++/* For a title with a log of its own. Set before xbox_kernel_init: every
++ * xbox_log line goes to this function (without a newline) and
++ * xbox_kernel.log is not created. NULL (the default) = the file. */
++extern void (*volatile xbox_log_hook)(int level, const char* subsystem, const char* message);
++
+ #ifdef _DEBUG
+ #define XBOX_TRACE(subsystem, fmt, ...) xbox_log(XBOX_LOG_TRACE, subsystem, fmt, ##__VA_ARGS__)
+ #else
+@@ -1327,4 +1333,18 @@ int xbox_VblankAckHeld(void);
  }
  #endif
  
@@ -3863,7 +3875,7 @@ index a9853dd..8aa12b8 100644
  {
      if (g_cs_single_mode == 2) {
 diff --git a/src/kernel/kernel_thunks.c b/src/kernel/kernel_thunks.c
-index 412bbf7..15107ed 100644
+index 412bbf7..2f556eb 100644
 --- a/src/kernel/kernel_thunks.c
 +++ b/src/kernel/kernel_thunks.c
 @@ -18,6 +18,7 @@
@@ -3874,7 +3886,43 @@ index 412bbf7..15107ed 100644
  #include "xbox_memory_layout.h"
  #include <stdio.h>
  #include <stdlib.h>
-@@ -450,7 +451,7 @@ void xbox_kernel_init(void)
+@@ -41,6 +42,8 @@ static int   g_log_level = XBOX_LOG_INFO;
+ static CRITICAL_SECTION g_log_cs;
+ static BOOL  g_log_cs_init = FALSE;
+ 
++void (*volatile xbox_log_hook)(int level, const char* subsystem, const char* message);
++
+ static const char* xbox_log_level_str(int level)
+ {
+     switch (level) {
+@@ -62,6 +65,16 @@ void xbox_log(int level, const char* subsystem, const char* fmt, ...)
+     if (level > g_log_level)
+         return;
+ 
++    void (*hook)(int, const char*, const char*) = xbox_log_hook;
++    if (hook) {
++        char message[1024] = "";
++        va_start(args, fmt);
++        vsnprintf(message, sizeof(message), fmt, args);
++        va_end(args);
++        hook(level, subsystem, message);
++        return;
++    }
++
+     GetLocalTime(&st);
+     snprintf(timestamp, sizeof(timestamp), "%02d:%02d:%02d.%03d",
+         st.wHour, st.wMinute, st.wSecond, st.wMilliseconds);
+@@ -403,7 +416,8 @@ void xbox_kernel_init(void)
+     g_log_cs_init = TRUE;
+ 
+     /* Try to open log file, fall back to stderr */
+-    g_log_file = fopen("xbox_kernel.log", "w");
++    if (!xbox_log_hook)
++        g_log_file = fopen("xbox_kernel.log", "w");
+ 
+     /* Set log level from environment variable if present */
+     const char* log_env = getenv("XBOX_LOG_LEVEL");
+@@ -450,7 +464,7 @@ void xbox_kernel_init(void)
  
          if (thunk_base && i < thunk_count && xbox_GetMemoryBase()) {
              uint32_t entry = *(volatile uint32_t *)

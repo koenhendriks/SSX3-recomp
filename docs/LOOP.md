@@ -31,7 +31,7 @@ Four reports, all for v1.0.0.
 | #224344 | Flicker above 60 FPS | fixed in v1.1.0 | #50 |
 | #201365 | Riders and course glitching at the race start, frame rate slowing to a crawl; laptop, GTX 1050 | working | branch fix/r2-lowend; no usable log |
 | #209936 | Plays great, no remarks | not a bug | |
-| (all) | Two of three logs were only the toolkit's small side log | working | branch fix/r3-logs |
+| (all) | Two of three logs were only the toolkit's small side log | merged | every player start writes the session log to logs\ and a copy beside the program; no separate side log any more; the home folder is written as %USERPROFILE%. Not tested with the real RecompLauncher |
 
 ## Prio 3: the other open issues
 
@@ -67,3 +67,4 @@ Nothing yet.
 - 2026-12-26: Prio 1 complete, tested together on both discs (HUD jumps 0; 60/120/240 FPS held
   on a quiet PC: 60.0 / 119.8 / 240.1 images a second; HD textures toggled at 240 without a
   crash). Released as v1.2.0.
+- 2026-12-27: log fix merged locally.

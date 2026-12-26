@@ -42,9 +42,31 @@ stations: src/ssx3_overrides.c. The mark key and the host's controllers:
 src/mark.c. Frame rate: src/perf.c (fed by the renderer's flip). The end:
 `session_end` in main.c (the toolkit's exits and the crash handler) writes
 the summary; the crash report adds where the game was and the last
-`[PLAY]` lines. Files: `logs\` beside the game folder, the newest 20
-sessions, 10 crash dumps and 30 marks kept, `latest.txt` names the current
-log; the launcher's "Open logs" selects it.
+`[PLAY]` lines.
+
+**Files** (Windows; `session_log_open` in main.c). RecompLauncher attaches
+the newest `.log` of the manifest's `{data}\logs` or of the program's folder
+to a player report, so this session's log is a `.log` in both places:
+
+| Started by | stderr is | The log |
+|---|---|---|
+| double-click, `launcher.exe` (also from RecompLauncher with Skip Easy Setup: the launcher does not pass its output on) | nothing | `logs\ssx3_<time>.log` + `ssx3_recomp.log` beside the program |
+| RecompLauncher, the exe directly | a file or a pipe it captures | the same two files, and all of it in the captured output |
+| a script (`play.bat`, `tools\*.ps1`), no RecompLauncher | a file of the script | only there; `tools\archive_logs.ps1` keeps the older ones |
+
+`logs\` is in `RECOMPLAUNCHER_DATA` when that is set, else beside the game
+folder (beside the program when no game was found): the newest 20 sessions,
+10 crash dumps and 30 marks kept, `latest.txt` names the current log; the
+launcher's "Open logs" selects it. `ssx3_recomp.log` holds the last session
+only. A disc of the other version: the program that is handed over to writes
+the files. The pump writes them all (`log_add_file`), so with
+`RECOMP_LOG_ASYNC=0` captured output has no files beside it.
+
+The toolkit's kernel log lines (`xbox_log`) come in through its
+`xbox_log_hook` (`kernel_log` in main.c grades them) -- there is no
+`xbox_kernel.log` any more, and one left beside the program by v1.2.0 or
+older is deleted at start. The pump writes the home folder as
+`%USERPROFILE%` (`hide_home`): these logs are shared.
 
 ## Work items
 
@@ -59,7 +81,8 @@ log; the launcher's "Open logs" selects it.
       the boot-time `[KERNEL]`/`[CS]`/`[HEAP]`/`[PATH]` detail graded to
       DEBUG/TRACE; check a 20-minute session at `info` stays short.
 - [x] **A4** Log files: keep the last 20 sessions in `logs\` (delete
-      older, crash dumps too), name stays `ssx3_<date-time>_stderr.txt`;
+      older, crash dumps too), name stays `ssx3_<date-time>_stderr.txt`
+      (`.log` since 2026-12-27);
       a `latest.txt` copy/pointer for "send me your log".
 - [x] **A5** Launcher: "Log detail" dropdown (Errors only / Warnings /
       Normal / Detailed / Everything) saved in launcher.ini, sets
@@ -163,3 +186,4 @@ log; the launcher's "Open logs" selects it.
 - 2026-10-27: each player mark also writes "mark N state: HD textures on, draw distance 1.5x (now 1.2x, adapted), rider shadows off, MSAA 4x, 640x480 | 60.2 FPS last second | 21 s into Snow Jam, rider at x, y, z | texture cache 34 MB" -- the settings in effect (F4-F6 may have changed them), the draw distance actually used, the frame rate, where, and how full the texture cache is (emptied and made again above 768 MB). Checked in a race after F6.
 - 2026-10-27: marks are PNG on Windows (user: does BMP help with debugging? -- no, both lossless). The presenter's capture (toolkit gpu_present.c) now only copies the back buffer on the window thread; a thread of its own encodes it with Windows' WIC PNG encoder (24-bit, ~half the BMP's size: 5.7 MB at 4693x1320) or writes the BMP for a .bmp path, under "<name>.part" renamed when complete. No frame over 100 ms around a mark in a 32:9 race. Linux keeps BMP (no encoder in the SDL presenter); logs\ prunes PNG and BMP marks.
 - 2026-11-03: the open `[VKR] upload buffer full` lead closed. Each overflow now logs, once per frame, what filled the frame's staging: on Snow Jam's first frame 15.6 MB game textures + 7.3 MB HD textures + 9.9 MB draws against 32 MB, so the draws after that were dropped for the frame. It also hit in play (the user's sessions, right after bursts of HD texture loads on entering a new area; a 141 ms frame with it). Staging is now 64 MB per frame in flight, and HD replacements leave a 12 MB reserve for draws (one that does not fit waits a frame; the original shows meanwhile). Scripted Snow Jam: 0 overflows (was ~550-900), a log with 0 warnings and 0 errors, 60 FPS.
+- 2026-12-27: player reports carry the session log however the game was started (three v1.0.0 reports had the toolkit's xbox_kernel.log instead). The session log is `ssx3_<time>.log` everywhere, with a copy beside the program (`ssx3_recomp.log`), also when RecompLauncher captures the output; a pipe gets the graded log and the session's end too (the pump only ran on files). xbox_kernel.log is gone: its lines go through the pump. "default.xbe was not found" and an unreadable one leave a log too. Home folder written as %USERPROFILE%. Tested with a stand-in for RecompLauncher (its variables, pipe / file / NUL capture): direct, through launcher.exe, double-click, NTSC-U hand-over, crash, killed.

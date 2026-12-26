@@ -998,7 +998,7 @@ static void play(void)
         logs_dir(logs, sizeof logs);
         mkdir(logs, 0755);
         localtime_r(&t, &tm);
-        snprintf(path, sizeof path, "%s/ssx3_%04d%02d%02d-%02d%02d%02d_stderr.txt", logs,
+        snprintf(path, sizeof path, "%s/ssx3_%04d%02d%02d-%02d%02d%02d.log", logs,
                  tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
         if ((fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644)) >= 0) {
             dup2(fd, STDERR_FILENO);
