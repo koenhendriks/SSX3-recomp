@@ -401,3 +401,25 @@ matched: depth reprojection with the fitted camera (scene pass).
   from the frame as before (0.677 of a game step; hf_replay: 0.678). No
   new message from the Vulkan validation layer. Costs 128 MB of host
   memory (the two buffers) while frames go out above 60.
+- 2026-12-26, review of the change above (PR #52):
+  (1) vkCmdUpdateBuffer runs in the CLEAR stage and the barriers around the
+  header's write named COPY: nothing ordered an image's t before its draws,
+  nor against the previous image's write. Only the validation layer's
+  synchronisation checks say so (SYNC-HAZARD-WRITE-AFTER-WRITE;
+  VK_KHRONOS_VALIDATION_VALIDATE_SYNC=1): run them after touching this.
+  Now ALL_TRANSFER, no hazard left;
+  (2) older than the reuse, and with RECOMP_HF_REUSE=0 too: turning HD
+  textures on or off (F1, F4) above 60 crashed at once. The frame's flip
+  freed every texture and its images were then drawn from them. The cache
+  is now emptied after the images (tex_purge_due in vkr_hf_capture);
+  (3) a frame whose capture is dropped still draws from the capture's
+  buffer: its slot is noted, so the set is not written over while read;
+  (4) with no room left for a draw's previous data the whole frame falls
+  back to hf_replay (that draw alone stayed unblended before);
+  (5) without memory for the two buffers this is logged once and the images
+  are drawn draw by draw (it tried again, and leaked, every frame);
+  (6) Unlimited took an image's cost from the game thread's time for a
+  replay, now ~0.02 ms: always 4 a tick, also where the GPU cannot. The wait
+  for the GPU counts now (vkr_wait_ms). Snow Jam at 10240x2880, MSAA 8x (RTX
+  4080 SUPER), game frames / images shown a second: hf_replay 54.8 / 82,
+  reuse 44.4 / 116, with the wait counted 57.9 / 106; at 1080p 60 / 240.
