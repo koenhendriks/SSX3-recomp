@@ -19,7 +19,8 @@ build-linux/launcher                      # or: the settings window, then Play
 
 `build-linux/launcher` (src/launcher/launcher_sdl.c, SDL2 + SDL2_ttf +
 fontconfig; skipped by CMake when those are missing) is the Windows launcher's
-counterpart. It has the same settings, the same `launcher.ini` next to it, and
+counterpart (its full window: the Windows one's simple window, "Show advanced"
+and the warning, 2026-12-26, are not in this one). It has the same settings, the same `launcher.ini` next to it, and
 the same `RECOMP_*` hand-off. "Auto" resolution comes from the desktop the
 launcher is on, "Auto" aspect ratio follows the game window, and
 `RECOMP_USB_PADS` comes from the number of controllers. The launcher has no Fullscreen, FPS counter or 5.1 rows. In game, F11 or

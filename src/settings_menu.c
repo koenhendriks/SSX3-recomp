@@ -89,23 +89,24 @@ static const struct item {
     const char *label, *ini;            /* ini: launcher.ini key, NULL = not saved */
     const char *const *values;
     int count, next_start;
+    int def;                            /* the launcher's default (its k_settings) */
 } k_items[I_COUNT] = {
     [I_RES]     = {"Resolution", "resolution", k_res, 6, 0},
-    [I_MSAA]    = {"Anti-aliasing", "msaa", k_msaa, 4, 0},
-    [I_ANISO]   = {"Texture filtering", "aniso", k_aniso, 4, 0},
-    [I_DRAW]    = {"Draw distance", "draw_distance", k_draw, 3, 0},
+    [I_MSAA]    = {"Anti-aliasing", "msaa", k_msaa, 4, 0, 2},
+    [I_ANISO]   = {"Texture filtering", "aniso", k_aniso, 4, 0, 3},
+    [I_DRAW]    = {"Draw distance", "draw_distance", k_draw, 3, 0, 1},
     [I_SHADOWS] = {"Rider shadows", NULL, k_onoff, 2, 0},
-    [I_SHADOWQ] = {"Shadow quality", "shadows", k_shadowq, 3, 1},
-    [I_HDTEX]   = {"HD textures", "hd_textures", k_onoff, 2, 0},
+    [I_SHADOWQ] = {"Shadow quality", "shadows", k_shadowq, 3, 1, 1},
+    [I_HDTEX]   = {"HD textures", "hd_textures", k_onoff, 2, 0, 1},
     [I_MBLUR]   = {"Motion blur", "motion_blur", k_onoff, 2, 0},
     [I_CRT]     = {"CRT filter", "crt", k_onoff, 2, 0},
     [I_CAM]     = {"Modern camera", "modern_camera", k_onoff, 2, 0},
-    [I_HUD]     = {"HUD at screen edges", "hud_edges", k_onoff, 2, 0},
+    [I_HUD]     = {"HUD at screen edges", "hud_edges", k_onoff, 2, 0, 1},
     [I_FPS]     = {"FPS counter", "fps_counter", k_onoff, 2, 0},
     [I_FULL]    = {"Fullscreen", "fullscreen", k_onoff, 2, 0},
     [I_FRATE]   = {"Frame rate", "frame_rate", k_frate, 6, 1},
     [I_AUDIO]   = {"Audio output", "audio_output", k_audio, 2, 1},
-    [I_LOG]     = {"Log detail", "log_level", k_log, 5, 0},
+    [I_LOG]     = {"Log detail", "log_level", k_log, 5, 0, 2},
     [I_BOOST]   = {"Boost cheat", NULL, k_onoff, 2, 0},
     [I_AUTO]    = {"Autopilot", NULL, k_onoff, 2, 0},
     [I_SAVE]    = {"Save as launcher defaults", NULL, NULL, 0, 0},
@@ -174,7 +175,9 @@ static void read_current(void)
         if (h == k_res_h[i])
             s_val[I_RES] = i;
     /* the monitor's height is also what Auto picked */
-    if (h == monitor_height() && GetPrivateProfileIntA("launcher", "resolution", 0, ini) == 0)
+    if (h == monitor_height() && (GetPrivateProfileIntA("launcher", "resolution", 0, ini) == 0
+                                  /* launcher.exe's simple window: always Auto */
+                                  || GetPrivateProfileIntA("launcher", "advanced", 1, ini) == 0))
         s_val[I_RES] = 0;
     s_val[I_MSAA] = pick(k_msaa_n, 4, env_int("RECOMP_MSAA", 4));
     s_val[I_ANISO] = pick(k_aniso_n, 4, env_int("RECOMP_ANISO", 16));
@@ -227,14 +230,21 @@ static void refresh_live(void)
 static void save_defaults(void)
 {
     char ini[MAX_PATH], b[16];
-    int i;
+    int i, custom = 0;
     ini_path(ini, sizeof ini);
     for (i = 0; i < I_COUNT; i++) {
         if (!k_items[i].ini)
             continue;
         snprintf(b, sizeof b, "%d", s_val[i]);
         WritePrivateProfileStringA("launcher", k_items[i].ini, b, ini);
+        if (i != I_HDTEX && s_val[i] != k_items[i].def)
+            custom = 1;
     }
+    /* launcher.exe plays on the defaults for everything its simple window
+     * does not show (all but the HD textures): with anything else saved it
+     * has to open with the advanced settings, or the save would do nothing. */
+    if (custom)
+        WritePrivateProfileStringA("launcher", "advanced", "1", ini);
     snprintf(s_status, sizeof s_status, "Saved to launcher.ini");
     log_msg(LOG_INFO, "SETTINGS", "menu: saved as the launcher's defaults (%s)", ini);
 }
