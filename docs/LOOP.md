@@ -1,0 +1,44 @@
+# Work loop (issues and player reports after v1.1.0)
+
+Started 2026-12-26. Order: Prio 1 completely, then Prio 2, then Prio 3. Each
+item is worked on by one subagent in its own workspace, then reviewed, merged
+and tested together before a release. Player reports are private: only their
+number and the finding are written here, never logs, names or paths.
+
+States: todo / working / review / merged / released / blocked / not a bug.
+
+## Prio 1: assigned issues (then a release)
+
+| Issue | What | State | Notes |
+|---|---|---|---|
+| #47 | World and riders squeezed since v0.2.8 | working | branch fix/47-aspect |
+| #48 | Option: menus stretched to the full width | working | branch fix/48-menus; shares the pillarbox code with #47 |
+| #51 | HUD jumping (points counter, "late spin", Super Uber bar) | working | branch fix/51-hud |
+
+## Prio 2: player reports since v1.0.0 (then a release)
+
+Not triaged yet.
+
+## Prio 3: the other open issues
+
+| Issue | What | State | Notes |
+|---|---|---|---|
+| #12 | Linux does not build | todo | |
+| #32 | Crash at launch | todo | |
+| #34 | Move the AppData folder into the launcher's folder | todo | |
+| #37 | Linux AppImage | todo | |
+| #38 | Offer to join forces | todo | not a bug; for the owner |
+| #39 | Options do not load at start | todo | |
+| #44 | Build fails at GetModuleFileNameA | todo | |
+| #46 | Steam Deck | todo | |
+
+Open PR: #52 (merc1er, high-FPS renderer rework) is for the owner to decide;
+keep other renderer changes small so it stays mergeable.
+
+## Needs a real Linux machine
+
+Nothing yet.
+
+## Log
+
+- 2026-12-26: loop started; three workspaces made; Prio 1 handed to three agents.
