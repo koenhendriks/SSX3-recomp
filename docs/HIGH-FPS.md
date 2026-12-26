@@ -291,3 +291,78 @@ matched: depth reprojection with the fitted camera (scene pass).
   (SetThreadExecutionState) -- controller input is not user activity to
   Windows, and with the displays off DWM composes ~1 frame/s and every
   present is throttled (the "5.7 FPS" and "4 FPS" test runs).
+- 2026-12-25: ground flashing above 60 (a player's report on v1.0.0: snow
+  and grass flash at 240, fine at 60; draw distance 2x). RECOMP_HF_BLEND=0
+  showed the replay exact ([HFCHECK] max 0) and RECOMP_HF_DUMP in-between
+  images with a slab of terrain that is in neither game frame: draws were
+  paired by key (program, counts, textures) and vertex 0 only, taken in
+  draw order. The terrain's pieces share a key, so a piece new this frame
+  took another piece's partner and every later one paired wrong: measured
+  on Snow Jam, 1,500-9,000 of ~62,000 pairs a second joined two different
+  meshes (the vertex-0 jump guard caught a fraction), and each was blended
+  vertex by vertex half-way to the other. hf_pair now pairs (1) same key
+  and same mesh (hf_shape: a hash of the inputs that vary over the mesh),
+  the closest transform among instances; (2) what is left by how alike the
+  whole meshes are (hf_mesh_diff: position inputs, found from the program
+  by hf_pos_inputs, against the mesh's own spread; other inputs loosely),
+  for meshes rebuilt every frame (snow spray, relit pieces, scrolling
+  coordinates) -- the board trail, which moves on a segment a frame, no
+  longer pairs with itself shifted; both closest pairs first over the
+  whole frame. A draw left without a partner is drawn as in frame N but
+  with a paired draw's camera when it shares one (hf_refs: per-draw
+  position inputs and constants equal to a paired draw of the same
+  program), so it does not stand a fraction of a frame away from the
+  blended scene. RECOMP_HF_PAIRLOG=1: [HFPAIR] once a second;
+  RECOMP_HF_MESH=<x> scales the nearly-equal test (0 = identical only).
+  Also: the constants histogram of RECOMP_HF_JUMPLOG ran for every pair
+  (192 registers each) with the log off; now only with it, which pays for
+  the new work: Snow Jam on the AI pilot at 240, 1080p MSAA 8x, draw
+  distance 2x (Ryzen 7 7800X3D, RTX 4080 SUPER): 222 presented/s (v1.0.0:
+  225), game updates 60.0 in both; 60: unchanged.
+- 2026-12-25, later: the arrows on the course fences jumped for the
+  in-between images about once a second (same report, after the pairing
+  fix). The fence program (F46BE8DC) adds a per-draw input to the texture
+  coordinates (oT0.xy = a1.xy * c1.x + a6.xy): the scroll, which the game
+  steps every frame and starts over at 1 (-1.0 -> -0.025 for the arrows; a
+  snow curtain's 1.0 -> 0.01; a glow's every 6 frames). Blended like any
+  input, the frame it started over ran through -0.5: the arrows half a
+  panel off for the 3 images between. hf_scroll_inputs finds, per program,
+  the input components that are only ever added to the s/t of a texture
+  coordinate, and per draw keeps those whose stage is a plain 2D lookup
+  with wrap addressing: there a whole number more or less is the same
+  value. For a pair where such a per-draw offset moved by more than half a
+  turn, hf_wraps gives the draw previous inputs with the offset moved by
+  the whole turns (kept in s_hf_ref with the partner's constants), so the
+  blend runs the short way round; the jump guard compares these components
+  the same way. RECOMP_HF_PAIRLOG counts them (26-53 a second on Snow
+  Jam). Checked on dumps at the frames an offset started over, with and
+  without: the arrows of the image between sit between its neighbours'.
+  Speed unchanged (two alternating runs each: 214/226 before, 227/224
+  after).
+- 2026-12-26: the pairing on its own in src/vk/hf_pair.c (hf_pair_draws;
+  no renderer, tests/hf_pair_test.c in ctest), and three faults from the
+  review of the two changes above:
+  (1) the nearly-equal pass ranked a pair by hf_mesh_diff alone, which
+  leaves out the inputs that are the same on every vertex -- the instance's
+  transform. Two instances of one mesh, both relit (so neither is "the same
+  mesh" as before) and drawn in the other order, tied or ranked by their
+  lighting, and each was blended half-way to the other's place (100 and 110
+  both at 105; within the jump guard). A pair is now ranked by its
+  position inputs, then by how close the per-draw inputs are, then by the
+  other inputs, and only then by draw order;
+  (2) a draw weighs the first 256 (32 nearly-equal) candidates of its key,
+  and every draw of a key started on the same ones: with more draws of a
+  key than that, the later previous draws were out of reach of all of them
+  (33 relit pieces: the 33rd never paired). A draw still without a partner
+  now goes on from where it stopped, round after round; the rounds after
+  the first share 32768 (4096) comparisons a frame, so draws that pair
+  with nothing (particles) cannot take the frame's time;
+  (3) hf_refs returned before clearing s_hf_ref when it could not grow it
+  (or had no s_hf_match), and the replay read the previous frame's arena
+  offsets, or past the table: s_hf_ref_n says how many entries are this
+  frame's, set by hf_refs every frame and 0 when a frame ends.
+  Checked in game from the lodge spawn (free ride, AI pilot, ~1,200 draws
+  a frame, 1234p MSAA 8x) at 240 and 120, and through the camera cuts on
+  entering the lodge (not blended, as before): no errors; pairs, unpaired
+  draws and speed as before (240: 51-59 game frames a second on the way
+  down to the lodge, 48-58 before; 120: 60).

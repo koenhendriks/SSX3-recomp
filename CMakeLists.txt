@@ -203,13 +203,13 @@ if(EMSCRIPTEN)
     # The same renderer interface (src/vk/vkr.h, driven by vkr_backend.c) on
     # WebGPU: src/web/wgr.c records frames, web/gpu.js replays them on the
     # page thread. RECOMP_GPU=sw keeps the software rasteriser.
-    target_sources(${PROJECT_NAME} PRIVATE src/vk/vkr_backend.c src/web/wgr.c)
+    target_sources(${PROJECT_NAME} PRIVATE src/vk/vkr_backend.c src/vk/hf_pair.c src/web/wgr.c)
     target_include_directories(${PROJECT_NAME} PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/vk ${XBOXRECOMP_DIR}/src/kernel)
     target_compile_definitions(${PROJECT_NAME} PRIVATE SSX3_VULKAN=1)
 elseif(SSX3_VULKAN)
     add_subdirectory(src/vk ${CMAKE_BINARY_DIR}/vk)
-    target_sources(${PROJECT_NAME} PRIVATE src/vk/vkr_backend.c src/vk/vkr_hdtex.c)
+    target_sources(${PROJECT_NAME} PRIVATE src/vk/vkr_backend.c src/vk/hf_pair.c src/vk/vkr_hdtex.c)
     target_include_directories(${PROJECT_NAME} PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/vk ${XBOXRECOMP_DIR}/src/kernel)
     target_link_libraries(${PROJECT_NAME} PRIVATE vkr)
@@ -281,6 +281,13 @@ if(UNIX AND SSX3_VULKAN)
     enable_testing()
     add_executable(hdtex_dump_test tests/hdtex_dump_test.c src/vk/vkr_hdtex.c)
     add_test(NAME hdtex_dump_test COMMAND hdtex_dump_test)
+endif()
+
+# ctest: draws are paired with the previous frame's by mesh and place (tests/hf_pair_test.c).
+if(UNIX AND SSX3_VULKAN)
+    add_executable(hf_pair_test tests/hf_pair_test.c src/vk/hf_pair.c)
+    target_link_libraries(hf_pair_test PRIVATE m)
+    add_test(NAME hf_pair_test COMMAND hf_pair_test)
 endif()
 
 # ── Game-specific additions ─────────────────────────────────────
