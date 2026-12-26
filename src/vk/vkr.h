@@ -48,7 +48,7 @@ typedef struct {
     float    point_size;            /* pixels, when !point_params */
     int      point_params;          /* size from the program's oPts.x */
     int      point_sprite;          /* stage 3 coordinates = gl_PointCoord */
-    float    hud_shift;             /* NDC x offset of 2D vertices (HUD anchored to an edge) */
+    float    hud_shift;             /* HUD draws: NDC x offset of side 1 (a vertex's side is its fog.y) */
     int      keep_edges;            /* 2D vertices on the screen edges stay there (full-width passes) */
     int      clip2d;                /* discard outside the guest screen (2D, widescreen) */
     /* Stencil (NV2A STENCIL_*; func GL enum 0x200..0x207, ops GL enums) */

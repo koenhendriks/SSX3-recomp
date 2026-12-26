@@ -4,6 +4,7 @@
  * 32-bit surface drawn to). Draws and clears on any other target are declined
  * so the software rasteriser still handles them in guest memory. */
 #include "vkr_thread.h"
+#include "../hud_place.h"
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1127,75 +1128,18 @@ static void primlog(const VkrDrawState *st, uint32_t n, int gpu_vsh)
 
 /* HUD at the screen edges (widescreen, in game; RECOMP_HUD_EDGES, default
  * on; RECOMP_HUD_MARGIN = inset in % of the way to the edge). The game draws
- * its HUD for 4:3; the vertex shaders keep 2D draws in the 4:3 middle. A HUD
- * element whose box centre lies in the left third of the guest screen moves
- * with the left edge, right third with the right edge; the middle third
- * (timer, trick names) stays centred, and full-width passes keep their
- * stretch. Only while the HUD is the only screen up: the briefing, pause
- * menu and dialogs (opening and closing too) stay whole in the middle.
+ * its HUD for 4:3 and the vertex shaders keep 2D draws in the 4:3 middle; an
+ * element of the left edge moves left from there, one of the right edge
+ * right. Which edge comes from the game: hud_place.c marks the HUD's
+ * vertices with it, per vertex, as one batch of glyphs can hold text of both
+ * edges. 2D without a mark -- the briefing, the pause menu, dialogs, passes
+ * over the whole screen -- keeps its place in the middle.
  *
- * An element is many draws -- text in batches of glyphs, a panel as body and
- * end caps -- in no particular order, and the HUD is one immediate-mode draw
- * function (sub_000AE9E0) with no widget boundaries to hook; the GPU runs
- * behind the game anyway. So elements are found from geometry: at each flip
- * the frame's small 2D boxes are joined into groups of touching pieces, and
- * each group is placed once, by its whole box. A draw in the next frame
- * takes the shift of the group it falls in, else (a new element, for its
- * first frame) its own. The groups are rebuilt from raw positions every
- * frame (deciding per draw tore the music notification and trick names
- * apart); only the placement is handed from an element to the same element
- * in the next frame, and changes after it has held for HUD_CONFIRM frames
- * and (leaving an edge) the box centre is HUD_BAND past a third's line -- pieces joining and
- * parting otherwise flipped elements between the edge and the middle. Draws wider
- * than HUD_PIECE_MAX of the screen -- 2D effects across the race, not HUD --
- * are placed alone and join no group.
- *
- * RECOMP_HUD_TRACE=1 logs one frame's decisions a second, =2 every frame. */
-#define HUD_TOUCH_PX  4.0f             /* gap still counted as touching */
-#define HUD_MOTION_PX 24.0f            /* sideways drift allowed against last frame:
-                                          the music notification slides in ~8 px a frame */
-#define HUD_PIECE_MAX 0.45f            /* of the guest width; the notification body is 0.36 */
-#define HUD_MAX_BOXES 512
-
-typedef struct { float x0, x1, y0, y1; } HudBox;
-/* shift: the placement in use; pending/pend_n: a different placement and
- * for how many frames in a row the element's box has asked for it;
- * changed: the frame the placement last changed, from: what it was before
- * (the flicker report). */
-typedef struct { HudBox b; float shift, pending, from; int pend_n; unsigned changed; } HudGroup;
-#define HUD_CONFIRM   30               /* frames (0.5 s) a new placement must hold before it is taken:
-                                          a passing trick name merged with the speed readout for 14 */
-#define HUD_FLICKER   90               /* a change undone within this many frames is a flicker */
-
-static HudBox   s_hud_boxes[HUD_MAX_BOXES];    /* this frame's pieces */
-static float    s_hud_box_shift[HUD_MAX_BOXES];/* ... and the shift each was drawn with */
-static int      s_hud_nboxes;
-/* This frame's wide pieces (panel bodies, over HUD_PIECE_MAX) and their
- * shifts: text drawn over one goes with it on its first frame. */
-#define HUD_MAX_WIDE 64
-static HudBox   s_hud_wide[HUD_MAX_WIDE];
-static float    s_hud_wide_shift[HUD_MAX_WIDE];
-static int      s_hud_nwide;
-static HudGroup s_hud_groups[HUD_MAX_BOXES];   /* last frame's elements */
-static int      s_hud_ngroups;
-static int      s_hud_trace = -1, s_hud_trace_frame, s_hud_order;
-static int      s_hud_menu;                    /* a menu was up this frame */
-/* Menu or not, decided once per frame at the flip before it (be_flip), not
- * per draw. This runs on the GPU executor, frames behind the game, and read
- * the game's screen state live: a menu opening mid-frame, or a screen's
- * state word read while the game changed it (briefing 4 -> 5), split one
- * frame into half menu layout, half HUD layout -- a flicker as the briefing
- * and the end-of-race menus came up. Held HUD_MENU_HOLD frames after the
- * menu was last seen, so its closing frames (still in flight) and a stray
- * read keep the middle. -1: not decided yet (the first frame). */
-#define HUD_MENU_HOLD 30
-static int      s_hud_frame_menu = -1, s_hud_menu_hold;
-static double   s_hud_trace_t;
-
-/* The layout runs in widescreen in game; with a menu up its pieces are still
- * recorded (so the first frame after the menu closes knows its elements) but
- * nothing moves. */
+ * RECOMP_HUD_TRACE=1 logs one frame's elements a second, =2 every frame
+ * (tools/hud_flicker.py counts the jumps in it). */
 static volatile int s_hud_edges = -1;   /* RECOMP_HUD_EDGES; the settings menu */
+static int      s_hud_trace = -1, s_hud_trace_frame;
+static double   s_hud_trace_t;
 
 static int hud_edges_setting(void)
 {
@@ -1214,303 +1158,125 @@ static int hud_edges_on(void)
     return hud_edges_setting() && ssx3_WidescreenNow();
 }
 
-static int hud_near(const HudBox *a, const HudBox *b, float dx)
-{
-    return a->x0 <= b->x1 + dx && a->x1 >= b->x0 - dx
-        && a->y0 <= b->y1 + HUD_TOUCH_PX && a->y1 >= b->y0 - HUD_TOUCH_PX;
-}
+/* The layout is on and this renderer reads the marks (hud_place.c asks). */
+int ssx3_HudEdgesActive(void) { return s_vk != NULL && hud_edges_on(); }
 
-/* One element: touching, or on the same text line with no more than a word
- * space between them (gap <= HUD_LINE_GAP x the line's height, vertical
- * overlap >= 60% of the lower box) -- a label and its value drawn apart,
- * like the "$" and the amount of Conquer the Mountain's money counter, which
- * sit on both sides of the two-thirds line and were placed apart. */
-#define HUD_LINE_GAP 1.5f
-static int hud_touch(const HudBox *a, const HudBox *b)
-{
-    float ha = a->y1 - a->y0, hb = b->y1 - b->y0, h = ha < hb ? ha : hb;
-    float ov = (a->y1 < b->y1 ? a->y1 : b->y1) - (a->y0 > b->y0 ? a->y0 : b->y0);
-    float gap = a->x0 > b->x1 ? a->x0 - b->x1 : b->x0 > a->x1 ? b->x0 - a->x1 : 0.0f;
-    float hmax = ha > hb ? ha : hb;
-    if (hud_near(a, b, HUD_TOUCH_PX))
-        return 1;
-    /* Text only: both pieces at most a line high (24 px) and of similar
-     * height. Without that, two tall pieces -- the progress meter on the
-     * left, the boost meter on the right, ~300 px each -- got a 450 px
-     * allowance and chained the whole HUD into one element, which then sat
-     * in the middle. */
-    if (hmax > 24.0f || hmax > 1.5f * h)
-        return 0;
-    return h > 2.0f && ov >= 0.6f * h && gap <= HUD_LINE_GAP * h;
-}
-
-/* The NDC x offset for a box of the guest screen, by its centre. */
-static float hud_place(const HudBox *b)
+/* The NDC x offset of the right edge's elements (the left edge's: minus it). */
+static float hud_edge_shift(void)
 {
     static float margin = -1.0f;
-    float gw = s_w ? (float)s_w : 640.0f, sq, cx;
     if (margin < 0.0f) {
         const char *e = getenv("RECOMP_HUD_MARGIN");
         margin = e && *e ? (float)atof(e) / 100.0f : 0.0f;
         if (margin < 0.0f) margin = 0.0f;
         if (margin > 1.0f) margin = 1.0f;
     }
-    sq = 1.0f / (ssx3_Aspect() * 0.75f);   /* the shaders' squeeze2d */
-    cx = (b->x0 + b->x1) * 0.5f;
-    /* A box that starts at an edge (within 15%) and does not reach the
-     * other belongs to that edge, whatever its width: the radio box with a
-     * long song title (53-380) has its centre in the middle third. */
-    if (b->x0 < gw * 0.15f && b->x1 <= gw * 0.85f)
-        cx = 0.0f;
-    else if (b->x1 > gw * 0.85f && b->x0 >= gw * 0.15f)
-        cx = gw;
-    if (cx < gw / 3.0f)
-        return (sq - 1.0f) * (1.0f - margin);
-    if (cx > gw * 2.0f / 3.0f)
-        return (1.0f - sq) * (1.0f - margin);
-    return 0.0f;
+    return (1.0f - 1.0f / (ssx3_Aspect() * 0.75f)) * (1.0f - margin);   /* 1 - the shaders' squeeze2d */
 }
 
-/* hud_place for an element already at an edge: its centre must pass the
- * third's line by HUD_BAND of the width before it leaves that edge. A text
- * box whose centre sits near the line (the freestyle tip panel, 53-349 px,
- * plus a prompt reaching to 388 for ~0.7 s) otherwise crossed it whenever a
- * piece came or went. Only the edges hold: held in the middle, the radio
- * box that slides in from the left stayed there. */
-#define HUD_BAND 0.05f
-static float hud_place_kept(const HudBox *b, float cur)
+/* The mark of a vertex (hud_place.h), 0 = none. */
+static int hud_mark(const Nv2aVshOutput *v)
 {
-    float gw = s_w ? (float)s_w : 640.0f, band = gw * HUD_BAND;
-    float cx = (b->x0 + b->x1) * 0.5f;
-    if ((cur < 0.0f && (cx < gw / 3.0f + band || b->x0 < gw * 0.15f))
-        || (cur > 0.0f && (cx > gw * 2.0f / 3.0f - band || b->x1 > gw * 0.85f)))
-        return cur;
-    return hud_place(b);
+    float z = v->pos[2] / (float)(s_zmax ? s_zmax : 1) / HUD_MARK_ONE;
+    return v->pos[3] == 1.0f && z >= 0.5f && z < HUD_MARK_END ? (int)(z + 0.5f) : 0;
 }
 
-/* At the flip: this frame's pieces joined into elements (union-find over
- * touching boxes), each placed by its union box, for the next frame. */
-static void hud_build_groups(void)
+/* RECOMP_HUD_TRACE: a frame's elements, logged at its flip -- where each was
+ * on the guest screen and the shift(s) it was drawn with. Slot 128: the 2D
+ * draws of other screens and effects (no mark), full-width ones left out.
+ * Of an element on its way, or a drop on the lens, several can be up: a slot
+ * for each place. */
+#define HUD_SLOTS 192
+static struct { float x0, x1, y0, y1, lo, hi; uint32_t n; int mark; } s_hud_seen[HUD_SLOTS];
+
+static void hud_note(int mark, const float *pos, float shift)
 {
-    static int parent[HUD_MAX_BOXES];
-    int i, j, n = s_hud_nboxes;
-    for (i = 0; i < n; i++)
-        parent[i] = i;
-    for (i = 0; i < n; i++)
-        for (j = i + 1; j < n; j++)
-            if (hud_touch(&s_hud_boxes[i], &s_hud_boxes[j])) {
-                int a = i, b = j;
-                while (parent[a] != a) a = parent[a] = parent[parent[a]];
-                while (parent[b] != b) b = parent[b] = parent[parent[b]];
-                if (a != b)
-                    parent[b] = a;
-            }
-    /* Roots point to themselves; each becomes a group, its entry relabelled
-     * -1 - group so the walk below stops there. */
-    s_hud_ngroups = 0;
-    for (i = 0; i < n; i++) {
-        if (parent[i] == i) {
-            int g = s_hud_ngroups++;
-            s_hud_groups[g].b = s_hud_boxes[i];
-            parent[i] = -1 - g;
-        }
+    int id = mark ? HUD_MARK_ID(mark) : 128;
+    if ((id >= HUD_ID_MOVING && id < 128) || id == HUD_ID_LENS)
+        for (id = 129; id < HUD_SLOTS - 1 && s_hud_seen[id].n && s_hud_seen[id].mark != mark; id++)
+            ;
+    s_hud_seen[id].mark = mark;
+    if (!s_hud_seen[id].n++) {
+        s_hud_seen[id].x0 = s_hud_seen[id].x1 = pos[0];
+        s_hud_seen[id].y0 = s_hud_seen[id].y1 = pos[1];
+        s_hud_seen[id].lo = s_hud_seen[id].hi = shift;
+        return;
     }
-    for (i = 0; i < n; i++) {
-        int r = i, g;
-        if (parent[i] < 0)
-            continue;
-        while (parent[r] >= 0) r = parent[r];
-        g = -1 - parent[r];
-        if (s_hud_boxes[i].x0 < s_hud_groups[g].b.x0) s_hud_groups[g].b.x0 = s_hud_boxes[i].x0;
-        if (s_hud_boxes[i].x1 > s_hud_groups[g].b.x1) s_hud_groups[g].b.x1 = s_hud_boxes[i].x1;
-        if (s_hud_boxes[i].y0 < s_hud_groups[g].b.y0) s_hud_groups[g].b.y0 = s_hud_boxes[i].y0;
-        if (s_hud_boxes[i].y1 > s_hud_groups[g].b.y1) s_hud_groups[g].b.y1 = s_hud_boxes[i].y1;
-    }
-    {
-        /* Each element against last frame's: the one at the same place
-         * (overlapping, or centres within HUD_MOTION_PX) hands over its
-         * placement, and the placement changes only after the element's box
-         * has asked for another one HUD_CONFIRM frames in a row. Without
-         * this, an element whose pieces join and part from frame to frame
-         * (text whose width changes, glyphs that come and go) moved its box
-         * centre across a third's line and back: the HUD flickered between
-         * the edge and the middle. A new element is placed at once. */
-        static HudGroup prev[HUD_MAX_BOXES];
-        static int nprev;
-        static unsigned frame, flicker_said;
-        float gw = s_w ? (float)s_w : 640.0f;
-        frame++;
-        /* With a menu up nothing moves, and its panels overlap the HUD's
-         * elements: carried over, their middle placement held the HUD in the
-         * middle for HUD_CONFIRM frames after the briefing or the pause menu
-         * closed, then it jumped to the edges. The first frame after a menu
-         * places every element afresh. */
-        if (s_hud_menu)
-            nprev = 0;
-        for (i = 0; i < s_hud_ngroups; i++) {
-            HudGroup *g = &s_hud_groups[i];
-            float want = hud_place(&g->b), best = 1e9f;
-            int k, m = -1;
-            for (k = 0; k < nprev; k++) {
-                const HudBox *a = &prev[k].b;
-                float dx = (a->x0 + a->x1 - g->b.x0 - g->b.x1) * 0.5f;
-                float dy = (a->y0 + a->y1 - g->b.y0 - g->b.y1) * 0.5f;
-                float d = dx * dx + dy * dy;
-                int over = a->x0 < g->b.x1 && a->x1 > g->b.x0 && a->y0 < g->b.y1 && a->y1 > g->b.y0;
-                if ((over || d <= HUD_MOTION_PX * HUD_MOTION_PX) && d < best) {
-                    best = d;
-                    m = k;
-                }
-            }
-            /* A small part of a wide element (over a third of the screen)
-             * is a new element: the briefing panel fading out over the HUD,
-             * a dialog going away. Inheriting the wide group's middle kept
-             * the leaderboard there for HUD_CONFIRM frames. */
-            if (m >= 0 && prev[m].b.x1 - prev[m].b.x0 > gw / 3.0f
-                && g->b.x1 - g->b.x0 < 0.5f * (prev[m].b.x1 - prev[m].b.x0))
-                m = -1;
-            if (m < 0) {
-                g->shift = want; g->pending = want; g->pend_n = 0;
-                g->changed = frame; g->from = want;
-                continue;
-            }
-            g->shift = prev[m].shift; g->from = prev[m].from; g->changed = prev[m].changed;
-            want = hud_place_kept(&g->b, g->shift);
-            if (want == g->shift) {
-                if (prev[m].pend_n > 0 && flicker_said < 50) {
-                    /* Asked for another placement for a few frames, then back:
-                     * before this rule that was a visible flicker. */
-                    flicker_said++;
-                    fprintf(stderr, "[HUD-FLICKER] held: element %.0f-%.0f x %.0f-%.0f asked %+.3f for %d frame(s), kept %+.3f\n",
-                            g->b.x0, g->b.x1, g->b.y0, g->b.y1, prev[m].pending, prev[m].pend_n, g->shift);
-                }
-                g->pend_n = 0;
-            } else {
-                g->pend_n = prev[m].pending == want ? prev[m].pend_n + 1 : 1;
-                if (g->pend_n >= HUD_CONFIRM) {
-                    if (want == g->from && frame - g->changed < HUD_FLICKER && flicker_said < 50) {
-                        flicker_said++;
-                        fprintf(stderr, "[HUD-FLICKER] element %.0f-%.0f x %.0f-%.0f went %+.3f -> %+.3f -> %+.3f within %u frames\n",
-                                g->b.x0, g->b.x1, g->b.y0, g->b.y1, g->from, g->shift, want,
-                                frame - g->changed);
-                    }
-                    g->from = g->shift; g->shift = want; g->changed = frame; g->pend_n = 0;
-                }
-            }
-            g->pending = want;
-        }
-        memcpy(prev, s_hud_groups, sizeof prev[0] * (size_t)s_hud_ngroups);
-        nprev = s_hud_menu ? 0 : s_hud_ngroups;
-        if (s_hud_menu) {
-            /* The menu's panels joined the HUD under them into wide groups
-             * placed in the middle; the first frame after the menu would
-             * draw the HUD there once. Its pieces go by their own centres. */
-            int k = 0;
-            for (i = 0; i < s_hud_ngroups; i++)
-                if (s_hud_groups[i].b.x1 - s_hud_groups[i].b.x0 <= gw / 3.0f)
-                    s_hud_groups[k++] = s_hud_groups[i];
-            s_hud_ngroups = k;
-        }
-        s_hud_menu = 0;
-    }
-    for (i = 0; i < s_hud_ngroups; i++) {
-        if (s_hud_trace_frame)
-            fprintf(stderr, "[HUD] group %d box %.0f-%.0f x %.0f-%.0f shift %+.3f\n", i,
-                    s_hud_groups[i].b.x0, s_hud_groups[i].b.x1, s_hud_groups[i].b.y0,
-                    s_hud_groups[i].b.y1, s_hud_groups[i].shift);
-    }
-    s_hud_nboxes = 0;
-    s_hud_nwide = 0;
+    if (pos[0] < s_hud_seen[id].x0) s_hud_seen[id].x0 = pos[0];
+    if (pos[0] > s_hud_seen[id].x1) s_hud_seen[id].x1 = pos[0];
+    if (pos[1] < s_hud_seen[id].y0) s_hud_seen[id].y0 = pos[1];
+    if (pos[1] > s_hud_seen[id].y1) s_hud_seen[id].y1 = pos[1];
+    if (shift < s_hud_seen[id].lo) s_hud_seen[id].lo = shift;
+    if (shift > s_hud_seen[id].hi) s_hud_seen[id].hi = shift;
 }
 
-static float hud_traced(const HudBox *b, uint32_t n, float shift, const char *why)
+static void hud_trace_flip(void)
 {
+    static unsigned frame;
+    int i;
+    frame++;
+    if (s_hud_trace_frame) {
+        fprintf(stderr, "[HUD] frame %u at %.0f ms%s\n", frame, now_ms(), ssx3_InGameMenuUp() ? ", menu up" : "");
+        for (i = 0; i < HUD_SLOTS; i++)
+            if (s_hud_seen[i].n)
+                fprintf(stderr, "[HUD] element %02X box %.0f-%.0f x %.0f-%.0f shift %+.3f..%+.3f\n",
+                        s_hud_seen[i].mark ? HUD_MARK_ID(s_hud_seen[i].mark) : 128,
+                        s_hud_seen[i].x0, s_hud_seen[i].x1, s_hud_seen[i].y0, s_hud_seen[i].y1,
+                        s_hud_seen[i].lo, s_hud_seen[i].hi);
+        fflush(stderr);
+        memset(s_hud_seen, 0, sizeof s_hud_seen);
+    }
+    if (s_hud_trace < 0)
+        s_hud_trace = getenv("RECOMP_HUD_TRACE") ? atoi(getenv("RECOMP_HUD_TRACE")) : 0;
+    s_hud_trace_frame = s_hud_trace >= 2 || (s_hud_trace && now_ms() - s_hud_trace_t >= 1000.0);
     if (s_hud_trace_frame)
-        fprintf(stderr, "[HUD] #%d box %.0f-%.0f x %.0f-%.0f n %u shift %+.3f %s\n",
-                s_hud_order, b->x0, b->x1, b->y0, b->y1, n, shift, why);
-    return shift;
+        s_hud_trace_t = now_ms();
 }
 
-/* The shift the piece just recorded (the last of s_hud_boxes) is drawn with. */
-static float hud_set_shift(float shift)
+/* A marked draw: its vertices with the side in fog.y (which only the vertex
+ * shader's shift reads) and z back to the 0 it was -- the HUD tests and
+ * writes depth. Returns v itself for any other draw. */
+static const Nv2aVshOutput *hud_vertices(const Nv2aVshOutput *v, uint32_t n, float *shift)
 {
-    if (s_hud_nboxes > 0)
-        s_hud_box_shift[s_hud_nboxes - 1] = shift;
-    return shift;
-}
-
-static float hud_shift(const Nv2aVshOutput *v, uint32_t n)
-{
-    HudBox b = {1e9f, -1e9f, 1e9f, -1e9f};
-    float gw = s_w ? (float)s_w : 640.0f;
+    static Nv2aVshOutput *copy;
+    static uint32_t cap;
+    float edge = hud_edge_shift();
     uint32_t i;
-    int g, menu;
-    if (!n || !hud_edges_on())
-        return 0.0f;
-    menu = s_hud_frame_menu >= 0 ? s_hud_frame_menu : ssx3_InGameMenuUp();
-    s_hud_menu |= menu;
-    for (i = 0; i < n; i++) {
-        if (v[i].pos[3] != 1.0f)
-            return 0.0f;                /* 3D */
-        if (v[i].pos[0] < b.x0) b.x0 = v[i].pos[0];
-        if (v[i].pos[0] > b.x1) b.x1 = v[i].pos[0];
-        if (v[i].pos[1] < b.y0) b.y0 = v[i].pos[1];
-        if (v[i].pos[1] > b.y1) b.y1 = v[i].pos[1];
-    }
-    s_hud_order++;
-    if (b.x1 - b.x0 > gw * 0.9f)
-        return hud_traced(&b, n, 0.0f, "full width");
-    if (b.x1 - b.x0 > gw * HUD_PIECE_MAX) {
-        float sh = menu ? 0.0f : hud_place(&b);
-        if (s_hud_nwide < HUD_MAX_WIDE) {
-            s_hud_wide[s_hud_nwide] = b;
-            s_hud_wide_shift[s_hud_nwide++] = sh;
-        }
-        return hud_traced(&b, n, sh, "wide: alone, by its centre");
-    }
-    if (s_hud_nboxes < HUD_MAX_BOXES) {
-        s_hud_box_shift[s_hud_nboxes] = 0.0f;
-        s_hud_boxes[s_hud_nboxes++] = b;
-    }
-    if (menu)
-        return hud_traced(&b, n, 0.0f, "menu up: recorded, not moved");
-    {
-        int best = -1;
-        float best_gap = 1e9f;
-        for (g = 0; g < s_hud_ngroups; g++) {
-            const HudBox *e = &s_hud_groups[g].b;
-            float gap = b.x0 > e->x1 ? b.x0 - e->x1 : e->x0 > b.x1 ? e->x0 - b.x1 : 0.0f;
-            if (gap < best_gap && hud_near(&b, e, HUD_MOTION_PX)) {
-                best_gap = gap;
-                best = g;
+    *shift = 0.0f;
+    if (!n || v[0].pos[3] != 1.0f || !hud_edges_setting())
+        return v;
+    for (i = 0; i < n && !hud_mark(&v[i]); i++)
+        ;
+    if (i == n) {
+        if (s_hud_trace_frame) {
+            float lo = v[0].pos[0], hi = lo;
+            for (i = 1; i < n; i++) {
+                if (v[i].pos[0] < lo) lo = v[i].pos[0];
+                if (v[i].pos[0] > hi) hi = v[i].pos[0];
             }
+            for (i = 0; i < n && hi > lo && hi - lo <= (float)s_w * 0.9f; i++)
+                hud_note(0, v[i].pos, 0.0f);
         }
-        if (best >= 0)
-            return hud_set_shift(hud_traced(&b, n, s_hud_groups[best].shift, "in last frame's element"));
+        return v;
     }
-    {
-        /* A new element's pieces arrive one draw at a time and the element
-         * is only known at the flip. Placed each by its own centre, a text
-         * across a third's line came apart for its first frame -- the race
-         * HUD on the first frame after the briefing ("6 48 60", "SUPE R"),
-         * the briefing title while the panel closed ("R&B -    Slopestyle").
-         * A piece that touches one already drawn this frame, or lies on a
-         * wide panel drawn this frame, goes with it. RECOMP_HUD_SAMEFRAME=0:
-         * the old rule (A/B). */
-        static int same = -1;
-        int k;
-        if (same < 0) { const char *e = getenv("RECOMP_HUD_SAMEFRAME"); same = !(e && *e == '0'); }
-        for (k = same ? s_hud_nboxes - 2 : -1; k >= 0; k--)
-            if (hud_touch(&b, &s_hud_boxes[k]))
-                return hud_set_shift(hud_traced(&b, n, s_hud_box_shift[k], "new: with a piece of this frame"));
-        for (k = same ? s_hud_nwide - 1 : -1; k >= 0; k--) {
-            const HudBox *w = &s_hud_wide[k];
-            if (b.x0 >= w->x0 - HUD_TOUCH_PX && b.x1 <= w->x1 + HUD_TOUCH_PX
-                && b.y0 >= w->y0 - HUD_TOUCH_PX && b.y1 <= w->y1 + HUD_TOUCH_PX)
-                return hud_set_shift(hud_traced(&b, n, s_hud_wide_shift[k], "new: on a wide panel of this frame"));
-        }
+    if (cap < n) {
+        free(copy);
+        cap = 0;
+        copy = (Nv2aVshOutput *)malloc(n * sizeof *copy);
+        if (!copy)
+            return v;
+        cap = n;
     }
-    return hud_set_shift(hud_traced(&b, n, hud_place(&b), "new: by its own centre"));
+    memcpy(copy, v, n * sizeof *copy);
+    for (i = 0; i < n; i++) {
+        int m = hud_mark(&v[i]);
+        copy[i].fog[1] = m ? HUD_MARK_SIDE(m) : 0.0f;
+        copy[i].pos[2] = 0.0f;
+        if (m && s_hud_trace_frame)
+            hud_note(m, v[i].pos, HUD_MARK_SIDE(m) * edge);
+    }
+    *shift = edge;
+    return copy;
 }
 
 /* Vertex 0 of a GPU-path draw through the CPU interpreter (the program and
@@ -2768,7 +2534,8 @@ static int be_draw(const Nv2aTarget *t, uint32_t prim, const Nv2aVshOutput *v, u
         memset(&st, 0, sizeof st);
         fill_state(t, &st);
         st.topology = topo;
-        st.hud_shift = offscreen ? 0.0f : hud_shift(v, n);
+        if (!offscreen)
+            v = hud_vertices(v, n, &st.hud_shift);
         if (s_gl_on < 0) s_gl_on = getenv("RECOMP_GLITCH_CATCH") != NULL;
         if (s_gl_on) gl_record(prim, n, v, offscreen, 0);
         {
@@ -2809,7 +2576,7 @@ static int be_draw(const Nv2aTarget *t, uint32_t prim, const Nv2aVshOutput *v, u
                 if (v[q].pos[0] < mn) mn = v[q].pos[0];
                 if (v[q].pos[0] > mx) mx = v[q].pos[0];
             }
-            st.keep_edges = mx - mn > gw * 0.9f;
+            st.keep_edges = mx - mn > gw * 0.9f && st.hud_shift == 0.0f;   /* not a HUD batch of both edges */
             st.clip2d = !offscreen && !st.keep_edges && n && v[0].pos[3] == 1.0f && ssx3_WidescreenNow();
         }
         double t2;
@@ -2912,7 +2679,7 @@ static int be_draw_vsh(const Nv2aTarget *t, uint32_t prim, const float *in, uint
     if (!pick_target(t, &offscreen))
         return 0;
     /* 2D draws in widescreen game: the CPU runs the program, so be_draw sees
-     * where the draw lands on screen and can anchor it (hud_shift). Which
+     * the HUD's marks and can move it to its edge (hud_vertices). Which
      * draws are 2D: vertex 0 run on the CPU, w == 1. (A size limit decided
      * it before -- a text batch that grew past it went back to the middle
      * for a frame: the HUD jumped between the edge and the 4:3 middle.) */
@@ -3239,24 +3006,8 @@ static void be_flip(const Nv2aTarget *t)
 {
     FlipJob j;
     double tf;
-    if (s_hud_trace < 0)
-        s_hud_trace = getenv("RECOMP_HUD_TRACE") ? atoi(getenv("RECOMP_HUD_TRACE")) : 0;
-    hud_build_groups();                 /* this frame's elements, for the next */
-    if (ssx3_InGameMenuUp())
-        s_hud_menu_hold = HUD_MENU_HOLD;
-    else if (s_hud_menu_hold > 0)
-        s_hud_menu_hold--;
-    s_hud_frame_menu = s_hud_menu_hold > 0;
+    hud_trace_flip();
     s_spike_frame++;
-    s_hud_order = 0;
-    if (s_hud_trace_frame)
-        fflush(stderr);
-    s_hud_trace_frame = 0;
-    if (s_hud_trace >= 2 || (s_hud_trace && now_ms() - s_hud_trace_t >= 1000.0)) {
-        s_hud_trace_t = now_ms();
-        s_hud_trace_frame = 1;
-        fprintf(stderr, "[HUD] frame at %.0f ms\n", s_hud_trace_t);
-    }
     ssx3_last_flip_ms = xbox_TickCountMs();
 #ifdef _WIN32
     ssx3_exec_tid = (uint32_t)GetCurrentThreadId();
