@@ -119,7 +119,7 @@ log; the launcher's "Open logs" selects it.
       stacks, minidump path) plus the current screen/event, the last
       `[PLAY]` lines and the flight recorder.
 - [x] **C9** Existing diagnostics graded: `[GATHER]`, `[DRAWDIST]`,
-      `[BLOCK-RESCUE]`, `[BLOCK-STUCK]`, `[HUD-FLICKER]`, `[GLITCH]`,
+      `[BLOCK-RESCUE]`, `[BLOCK-STUCK]`, `[GLITCH]`,
       `[FPS30]`, `[HDTEX]`, `[VKR]` ... each with a sensible level.
 
 ### D. Finish

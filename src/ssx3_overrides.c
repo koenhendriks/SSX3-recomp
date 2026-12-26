@@ -16,6 +16,7 @@
 #include "platform/win32_compat.h"
 #endif
 #include "recomp/gen/recomp_types.h"
+#include "hud_place.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -3312,4 +3313,88 @@ void sub_00012B30(void)
     log_msg(LOG_DEBUG, "AIPATH", "path set section 0x%02X variant %u: %s (mode %u, sub-mode %u; %u AI paths, "
             "%u track paths)", sec & 0xFF, var, (g_eax & 0xFF) ? "loaded" : "skipped", MEM8(VA(0x00367F90)),
             MEM8(VA(0x00367F90) + 2), MEM32(VA(0x00371C98) + 0x08), MEM32(VA(0x00371C98) + 0x10));
+}
+
+/*
+ * HUD placement (src/hud_place.c): the in-game HUD's draw function, the
+ * read of a layout entry's anchor (ecx = the entry), the text drawn on its
+ * way between two entries (table, from, to, t) and the row of stars, which
+ * with a position given ([esp+0x10]) goes with the text it was measured on.
+ * The course meter (sub_0009E960; split screen sub_0009D740) has a place of
+ * its own. And, drawn apart from the HUD, the "Loading..." sign: its text
+ * (sub_000ABCD0) and, over a paused picture, a snowflake with it (sub_000E2780) --
+ * and the drops and crystals on the camera lens (sub_0014E520).
+ */
+extern void sub_000AE9E0_gen(void);
+extern void sub_000A6370_gen(void);
+extern void sub_000A9940_gen(void);
+extern void sub_000AA7A0_gen(void);
+extern void sub_0009E960_gen(void);
+extern void sub_0009D740_gen(void);
+extern void sub_000ABCD0_gen(void);
+extern void sub_000E2780_gen(void);
+extern void sub_0014E520_gen(void);
+
+void sub_0014E520(void)
+{
+    ssx3_LensBegin();
+    sub_0014E520_gen();
+    ssx3_LensEnd();
+}
+
+void sub_0009E960(void)
+{
+    int held = ssx3_HudCourseMeter();
+    sub_0009E960_gen();
+    ssx3_HudCourseMeterEnd(held);
+}
+
+void sub_0009D740(void)
+{
+    int held = ssx3_HudCourseMeter();
+    sub_0009D740_gen();
+    ssx3_HudCourseMeterEnd(held);
+}
+
+void sub_000ABCD0(void)
+{
+    ssx3_HudBeginLoading();
+    sub_000ABCD0_gen();
+    ssx3_HudEnd();
+}
+
+void sub_000E2780(void)
+{
+    ssx3_HudBeginLoading();
+    sub_000E2780_gen();
+    ssx3_HudEnd();
+}
+
+void sub_000AE9E0(void)
+{
+    ssx3_HudBegin();
+    sub_000AE9E0_gen();
+    ssx3_HudEnd();
+}
+
+void sub_000A6370(void)
+{
+    ssx3_HudAnchor(g_ecx);
+    sub_000A6370_gen();
+}
+
+void sub_000A9940(void)
+{
+    uint32_t table = MEM32(g_esp + 8);
+    int held = ssx3_HudMove(table + MEM32(g_esp + 0xC) * 36u, table + MEM32(g_esp + 0x10) * 36u,
+                            MEMF(g_esp + 0x14));
+    sub_000A9940_gen();
+    ssx3_HudRelease(held);
+}
+
+void sub_000AA7A0(void)
+{
+    int held = MEM32(g_esp + 0x10) ? ssx3_HudHold() : 0;
+    sub_000AA7A0_gen();
+    ssx3_HudRelease(held);
 }

@@ -22,7 +22,7 @@ layout(push_constant) uniform PC {
     float point_params; /* unused here: no oPts on the CPU path */
     layout(offset = 48) float squeeze2d;   /* widescreen: x of 2D vertices (w == 1) times this */
     float squeeze_all;  /* 1: every vertex (pillarboxed 4:3 picture) */
-    float hud_shift;    /* 2D draws anchored to a screen edge: NDC x offset after the squeeze */
+    float hud_shift;    /* HUD draws: NDC x offset of the right edge's elements after the squeeze */
     float keep_edges;   /* 1: a full-width pass -- its vertices on the screen edges stay there */
 } pc;
 
@@ -66,7 +66,7 @@ void main()
     if (pc.squeeze_all > 0.5)
         ndc.x = ndc.x * pc.squeeze2d + pc.hud_shift;   /* shift: a rider in stretched menus */
     else if (w == 1.0 && (pc.keep_edges < 0.5 || abs(ndc.x) < 0.999))
-        ndc.x = ndc.x * pc.squeeze2d + pc.hud_shift;   /* HUD at the edges (vkr_backend.c) */
+        ndc.x = ndc.x * pc.squeeze2d + pc.hud_shift * in_fog.y;   /* fog.y: the side, -1..1 (hud_vertices) */
     /* Back to clip space: the program divided by w with RCC, whose
      * reciprocal is clamped to 1.884467e19 -- undo that, not 1/w. A vertex
      * almost exactly on the camera plane (|w| < 5.4e-20: the camera drifting
