@@ -182,7 +182,9 @@ void log_msg(int level, const char *cat, const char *fmt, ...)
 #ifdef _WIN32
 #include <io.h>
 #include <fcntl.h>
-static HANDLE s_pump_rd, s_pump_out;
+static HANDLE s_pump_rd;
+static HANDLE s_sink[3];             /* log_add_file's files, then stderr's own */
+static int s_nsink;
 static volatile LONG s_pump_waiting, s_pump_reads;
 #else
 #include <unistd.h>
@@ -239,10 +241,34 @@ static int s_prev_level = LOG_DEBUG;
 static char s_partial[65536];        /* a line not yet ended (pump thread) */
 static size_t s_have;
 
+#ifdef _WIN32
+void log_add_file(const char *path)
+{
+    HANDLE h;
+    if (s_nsink >= 2)
+        return;
+    h = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                    CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h != INVALID_HANDLE_VALUE)
+        s_sink[s_nsink++] = h;
+}
+
+static void write_sinks(const char *p, size_t n)
+{
+    DWORD w;
+    int i;
+    for (i = 0; i < s_nsink; i++)
+        if (s_sink[i] && !WriteFile(s_sink[i], p, (DWORD)n, &w, NULL)
+                && (GetLastError() == ERROR_BROKEN_PIPE || GetLastError() == ERROR_NO_DATA)) {
+            CloseHandle(s_sink[i]);     /* the program that read our output is gone */
+            s_sink[i] = NULL;
+        }
+}
+#endif
+
 static void out(const char *p, size_t n)
 {
 #ifdef _WIN32
-    DWORD w;
     {
         /* RECOMP_LOG_WRITE_STATS=1: the slowest file write, said every 5 s
          * (a stalled write fills the pipe and every thread that logs waits) */
@@ -255,7 +281,7 @@ static void out(const char *p, size_t n)
             QueryPerformanceFrequency(&f);
         }
         if (stats) QueryPerformanceCounter(&a);
-        WriteFile(s_pump_out, p, (DWORD)n, &w, NULL);
+        write_sinks(p, n);
         if (stats) {
             double ms;
             QueryPerformanceCounter(&b);
@@ -266,7 +292,7 @@ static void out(const char *p, size_t n)
                 int k = snprintf(line, sizeof line, "[LOGPUMP] slowest log file write in 5 s: %.1f ms\r\n", worst);
                 last_say = b;
                 worst = 0;
-                WriteFile(s_pump_out, line, (DWORD)k, &w, NULL);
+                write_sinks(line, (size_t)k);
             }
         }
     }
@@ -397,8 +423,84 @@ static int memmem_s(const char *h, size_t hn, const char *needle)
     return 0;
 }
 
+/* Session logs are shared (player reports): the home folder, which carries
+ * the user's name, is written as %USERPROFILE%. Returns o with the new line
+ * (its length in *n), or l when there was nothing to hide. */
+#ifdef _WIN32
+#define HOME_VAR "USERPROFILE"
+#define HOME_AS  "%USERPROFILE%"
+#else
+#define HOME_VAR "HOME"
+#define HOME_AS  "$HOME"
+#endif
+static int home_at(const char *l, size_t n, const char *home, size_t hn)
+{
+    size_t i;
+    if (n < hn)
+        return 0;
+    for (i = 0; i < hn; i++) {
+#ifdef _WIN32
+        char a = l[i] == '/' ? '\\' : (char)(l[i] >= 'A' && l[i] <= 'Z' ? l[i] + 32 : l[i]);
+        char b = home[i] == '/' ? '\\' : (char)(home[i] >= 'A' && home[i] <= 'Z' ? home[i] + 32 : home[i]);
+#else
+        char a = l[i], b = home[i];
+#endif
+        if (a != b)
+            return 0;
+    }
+    /* not the start of a longer name (C:\Users\ann in C:\Users\anna) */
+    return n == hn || !(isalnum((unsigned char)l[hn]) || (l[hn] & 0x80));
+}
+
+static const char *hide_home(const char *l, size_t *n, char *o, size_t cap)
+{
+    static char home[2][512];           /* in the ANSI code page, and in UTF-8 */
+    static size_t hn[2];
+    static int known;
+    size_t i, k = 0;
+    int j, hit = 0;
+    if (!known) {
+        const char *h = getenv(HOME_VAR);
+        known = 1;
+        if (h)
+            snprintf(home[0], sizeof home[0], "%s", h);
+#ifdef _WIN32
+        {
+            WCHAR w[512];
+            DWORD len = GetEnvironmentVariableW(L"" HOME_VAR, w, 512);
+            if (len && len < 512)
+                WideCharToMultiByte(CP_UTF8, 0, w, -1, home[1], sizeof home[1], NULL, NULL);
+        }
+#endif
+        for (j = 0; j < 2; j++) {
+            hn[j] = strlen(home[j]);
+            while (hn[j] && (home[j][hn[j] - 1] == '\\' || home[j][hn[j] - 1] == '/'))
+                hn[j]--;
+            if (hn[j] < 4)              /* "C:", "/": no name in it */
+                hn[j] = 0;
+        }
+    }
+    for (i = 0; i < *n && k + sizeof HOME_AS < cap;) {
+        for (j = 0; j < 2; j++)
+            if (hn[j] && home_at(l + i, *n - i, home[j], hn[j]))
+                break;
+        if (j < 2) {
+            memcpy(o + k, HOME_AS, sizeof HOME_AS - 1);
+            k += sizeof HOME_AS - 1;
+            i += hn[j];
+            hit = 1;
+        } else
+            o[k++] = l[i++];
+    }
+    if (!hit)
+        return l;
+    *n = k;
+    return o;
+}
+
 static void pump_line(const char *l, size_t n)
 {
+    static char hidden[sizeof s_partial + 1024];
     static char last[512];
     static size_t last_n;
     static unsigned repeats;
@@ -409,6 +511,7 @@ static void pump_line(const char *l, size_t n)
     const char *msg;
     size_t mn;
     while (n && (l[n - 1] == '\r' || l[n - 1] == '\n')) n--;
+    l = hide_home(l, &n, hidden, sizeof hidden);
     lv = grade(l, n, &stamped);
     if (n && l[0] != ' ' && l[0] != '\t')     /* continuation lines are part of one */
         s_counts[lv]++;
@@ -561,10 +664,12 @@ int log_pump_start(void)
         /* the C runtime's stderr, not GetStdHandle: started from the
          * launcher (a GUI program, no console) the session file is opened
          * with freopen and the process's standard handle stays empty -- the
-         * pump never ran in played sessions, only in scripted ones */
+         * pump never ran in played sessions, only in scripted ones. A file,
+         * or anything when there are files to write beside it (a pipe to the
+         * program that started the game, NUL). */
         HANDLE outh = (HANDLE)_get_osfhandle(_fileno(stderr)), dup, rd, wr, th;
         int fd;
-        if (!outh || outh == INVALID_HANDLE_VALUE || GetFileType(outh) != FILE_TYPE_DISK)
+        if (!outh || outh == INVALID_HANDLE_VALUE || (GetFileType(outh) != FILE_TYPE_DISK && !s_nsink))
             return 0;
         /* _dup2 below closes the fd's old handle: keep a copy for the pump. */
         if (!DuplicateHandle(GetCurrentProcess(), outh, GetCurrentProcess(), &dup, 0, FALSE,
@@ -581,10 +686,10 @@ int log_pump_start(void)
         }
         fflush(stderr);
         s_pump_rd = rd;
-        s_pump_out = dup;
+        s_sink[s_nsink++] = dup;
         th = CreateThread(NULL, 0, pump_thread, NULL, 0, NULL);
         if (!th) {
-            s_pump_rd = NULL; s_pump_out = NULL;
+            s_pump_rd = NULL; s_nsink--;
             _close(fd); CloseHandle(rd); CloseHandle(dup);
             return 0;
         }

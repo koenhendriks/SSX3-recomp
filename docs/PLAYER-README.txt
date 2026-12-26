@@ -96,6 +96,8 @@ Reporting a problem
   played, results, saves, frame rate per event, warnings and errors, and
   how the session ended. "Open logs" in the launcher (under "Show advanced")
   opens the folder with the newest log selected (latest.txt names it too) -- send that file.
+  A copy of the last session's log is beside the program (ssx3_recomp.log), and a
+  report sent from RecompLauncher carries the log by itself.
   - Saw something wrong? Press F12 right away (or click both thumbsticks).
     That marks the moment in the log and saves a picture of the screen
     next to it (mark_<time>.png); send that too.

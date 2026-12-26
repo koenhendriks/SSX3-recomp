@@ -58,9 +58,9 @@
 #include <xbox/xboxrecomp.h>
 
 #ifdef _WIN32
-/* The session's logs folder: logs\ beside the game folder when the game
- * writes its own log (started from the launcher or a double-click), else
- * logs\ in the working directory. Crash dumps go there too. */
+/* The session's logs folder (session_log_open): logs\ in RecompLauncher's
+ * data folder or beside the game folder, or for a script's run (its output
+ * redirected) logs\ in the working directory. Crash dumps go there too. */
 static char s_logs_dir[MAX_PATH] = "logs";
 
 const char *ssx3_LogsDir(void) { return s_logs_dir; }
@@ -70,22 +70,27 @@ static int cmp_name(const void *a, const void *b)
     return strcmp(*(char *const *)a, *(char *const *)b);
 }
 
-/* Keep the newest `keep` files matching pattern in s_logs_dir (the names
- * carry the date and time, so name order is age order). */
-static void logs_prune(const char *pattern, int keep)
+/* Keep the newest `keep` files matching pattern, or its older form (NULL =
+ * none), in s_logs_dir (the names carry the date and time, so name order is
+ * age order). */
+static void logs_prune(const char *pattern, const char *older, int keep)
 {
     WIN32_FIND_DATAA fd;
     char path[MAX_PATH], *names[512];
     int n = 0, i;
     HANDLE h;
-    snprintf(path, sizeof path, "%s\\%s", s_logs_dir, pattern);
-    if ((h = FindFirstFileA(path, &fd)) == INVALID_HANDLE_VALUE)
-        return;
-    do {
-        if (n < 512 && (names[n] = _strdup(fd.cFileName)) != NULL)
-            n++;
-    } while (FindNextFileA(h, &fd));
-    FindClose(h);
+    for (i = 0; i < 2; i++) {
+        if (i && !older)
+            break;
+        snprintf(path, sizeof path, "%s\\%s", s_logs_dir, i ? older : pattern);
+        if ((h = FindFirstFileA(path, &fd)) == INVALID_HANDLE_VALUE)
+            continue;
+        do {
+            if (n < 512 && (names[n] = _strdup(fd.cFileName)) != NULL)
+                n++;
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
     qsort(names, (size_t)n, sizeof names[0], cmp_name);
     for (i = 0; i < n; i++) {
         if (i < n - keep) {
@@ -939,6 +944,122 @@ static int run_other_build(const char *xbe_path, int *code)
 }
 #endif
 
+#ifdef _WIN32
+/* xbox_kernel.log from before the kernel lines went into the session log
+ * (kernel_log): it stays beside the program after an update, and a player
+ * report would carry it as "the newest .log". Only a file that starts as
+ * the toolkit wrote it. */
+static void remove_old_kernel_log(const char *dir)
+{
+    char path[MAX_PATH + 32], head[256];
+    size_t n;
+    FILE *f;
+    snprintf(path, sizeof path, "%s\\xbox_kernel.log", dir);
+    if ((f = fopen(path, "rb")) == NULL)
+        return;
+    n = fread(head, 1, sizeof head - 1, f);
+    head[n] = 0;
+    fclose(f);
+    if (strstr(head, "=== Xbox Kernel Replacement Layer initializing ==="))
+        DeleteFileA(path);
+}
+
+/* This session's log. A player report sent from RecompLauncher carries the
+ * newest .log of the manifest's logs folder ({data}\logs) or of the
+ * program's folder, so the log is a .log in both, however the game was
+ * started:
+ *   logs\ssx3_<time>.log   in RECOMPLAUNCHER_DATA, else beside the game
+ *                          folder (beside the program when there is none);
+ *                          latest.txt names it
+ *   ssx3_recomp.log        beside the program: a copy, this session's only
+ * and what the parent program captures (a pipe, or RecompLauncher's file)
+ * stays complete as well. Only a script's run (play.bat, tools\*.ps1:
+ * stderr redirected to a file, or a console, without RecompLauncher) keeps
+ * no files here: its log is where it was sent. */
+static void session_log_open(const char *game_dir)
+{
+    HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
+    DWORD type = h && h != INVALID_HANDLE_VALUE ? GetFileType(h) : FILE_TYPE_UNKNOWN, mode;
+    const char *rl = getenv("RECOMPLAUNCHER_DATA");
+    char base[512], prog[MAX_PATH], path[600], *slash;
+    SYSTEMTIME st;
+    FILE *f;
+    if (!under_recomplauncher()
+            && (type == FILE_TYPE_DISK || (type == FILE_TYPE_CHAR && GetConsoleMode(h, &mode))))
+        return;
+    GetModuleFileNameA(NULL, prog, sizeof prog);
+    if ((slash = strrchr(prog, '\\')) != NULL)
+        *slash = 0;
+    if (rl && *rl) {
+        char *p;
+        snprintf(base, sizeof base, "%s", rl);
+        /* it may not exist yet: make it, every level */
+        for (p = base; *p; p++)
+            if ((*p == '\\' || *p == '/') && p > base && p[-1] != ':') {
+                char c = *p;
+                *p = 0;
+                CreateDirectoryA(base, NULL);
+                *p = c;
+            }
+        CreateDirectoryA(base, NULL);
+    } else if (game_dir) {
+        GetFullPathNameA(game_dir, sizeof base, base, NULL);
+        if ((slash = strrchr(base, '\\')) != NULL)
+            *slash = 0;
+    } else
+        snprintf(base, sizeof base, "%s", prog);
+    snprintf(s_logs_dir, sizeof s_logs_dir, "%.*s\\logs", MAX_PATH - 8, base);
+    CreateDirectoryA(s_logs_dir, NULL);
+    /* the last 20 sessions and 10 crash dumps (with this one); sessions
+     * up to v1.2.0 are ssx3_*_stderr.txt */
+    logs_prune("ssx3_*.log", "ssx3_*_stderr.txt", 19);
+    logs_prune("crash_*.dmp", NULL, 9);
+    logs_prune("mark_*.png", NULL, 30);
+    logs_prune("mark_*.bmp", NULL, 30);     /* marks from before v0.2.6 */
+    remove_old_kernel_log(prog);
+    remove_old_kernel_log(".");
+
+    GetLocalTime(&st);
+    snprintf(path, sizeof path, "%s\\ssx3_%04u%02u%02u-%02u%02u%02u.log", s_logs_dir, st.wYear, st.wMonth,
+             st.wDay, st.wHour, st.wMinute, st.wSecond);
+    if (type == FILE_TYPE_UNKNOWN) {        /* started without any output (a double-click, launcher.exe) */
+        if (!freopen(path, "w", stderr))    /* a failed freopen leaves stderr closed: a write would abort */
+            freopen("NUL", "w", stderr);
+        setvbuf(stderr, NULL, _IONBF, 0);
+        freopen("NUL", "w", stdout);
+    } else
+        log_add_file(path);
+    {
+        /* latest.txt: which file is this session's ("send me your log") */
+        char lp[MAX_PATH + 16];
+        snprintf(lp, sizeof lp, "%s\\latest.txt", s_logs_dir);
+        if ((f = fopen(lp, "w")) != NULL) {
+            fprintf(f, "%s\n", strrchr(path, '\\') + 1);
+            fclose(f);
+        }
+    }
+    snprintf(path, sizeof path, "%s\\ssx3_recomp.log", prog);
+    log_add_file(path);
+}
+#endif
+
+/* The toolkit's kernel log lines (xbox_log_hook), into the session log
+ * instead of an xbox_kernel.log beside it. Its levels are a kernel
+ * developer's: the import table's ~250 lines at every start are TRACE, and
+ * the files and video options a title probes for (WARN there) are DEBUG. */
+static void kernel_log(int level, const char *subsystem, const char *message)
+{
+    int lv = level <= 0 ? LOG_ERROR : level == 1 ? LOG_WARN : level == 2 ? LOG_INFO
+             : level == 3 ? LOG_DEBUG : LOG_TRACE;
+    if (!strcmp(subsystem, "THUNK"))
+        lv = LOG_TRACE;
+    else if (lv == LOG_INFO && strcmp(subsystem, "PATH"))
+        lv = LOG_DEBUG;
+    else if (lv == LOG_WARN && (!strcmp(subsystem, "FILE") || !strcmp(subsystem, "HAL")))
+        lv = LOG_DEBUG;
+    log_msg(lv, subsystem, "%s", message);
+}
+
 /* ── WinMain ───────────────────────────────────────────────── */
 
 #ifndef _WIN32
@@ -1238,7 +1359,13 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
                      "folder named 'game' next to the program (or its parent folder),\n"
                      "or set RECOMP_GAME_DIR to the folder that holds default.xbe or to the .iso.", tried);
 #endif
-            fprintf(stderr, "%s\n", msg);
+#ifdef _WIN32
+            session_log_open(NULL);
+            log_pump_start();
+            journal_session_header(NULL, 0, "");
+#endif
+            log_msg(LOG_CRITICAL, "SYSTEM", "default.xbe was not found. Looked in:\n%s", tried);
+            session_end();
             MessageBoxA(NULL, msg, "SSX 3", MB_ICONERROR);
             return 1;
         }
@@ -1250,69 +1377,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         }
 #endif
 #ifdef _WIN32
-        {
-            /* Started without a console or redirection (a double-click: the
-             * exe is a GUI program): the log goes to logs\ beside the game
-             * folder instead of nowhere. play.bat and the scripts redirect. */
-            HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
-            if (!h || h == INVALID_HANDLE_VALUE || GetFileType(h) == FILE_TYPE_UNKNOWN) {
-                char base[512], logp[600], *slash;
-                const char *rl = getenv("RECOMPLAUNCHER_DATA");
-                SYSTEMTIME st;
-                if (rl && *rl) {
-                    /* Started by RecompLauncher: logs\ in its data folder
-                     * for this game, not beside the player's copy. */
-                    char *p;
-                    snprintf(base, sizeof base, "%s", rl);
-                    /* it may not exist yet: make it, every level */
-                    for (p = base; *p; p++)
-                        if ((*p == '\\' || *p == '/') && p > base && p[-1] != ':') {
-                            char c = *p;
-                            *p = 0;
-                            CreateDirectoryA(base, NULL);
-                            *p = c;
-                        }
-                    CreateDirectoryA(base, NULL);
-                } else {
-                    GetFullPathNameA(s_game_dir, sizeof base, base, NULL);
-                    if ((slash = strrchr(base, '\\')) != NULL)
-                        *slash = 0;
-                }
-                snprintf(logp, sizeof logp, "%s\\logs", base);
-                CreateDirectoryA(logp, NULL);
-                snprintf(s_logs_dir, sizeof s_logs_dir, "%s", logp);
-                /* the last 20 sessions and 10 crash dumps (with this one) */
-                logs_prune("ssx3_*_stderr.txt", 19);
-                logs_prune("ssx3_*.log", 19);
-                logs_prune("crash_*.dmp", 9);
-                logs_prune("mark_*.png", 30);
-                logs_prune("mark_*.bmp", 30);  /* marks from before v0.2.6 */
-                GetLocalTime(&st);
-                /* Under RecompLauncher the session log is a .log: its player
-                 * reports attach "the newest .log" of the logs folder, and
-                 * with our _stderr.txt name they carried only the toolkit's
-                 * xbox_kernel.log (7 reports, 2026-12-13: none had this log). */
-                snprintf(logp + strlen(logp), sizeof logp - strlen(logp),
-                         rl && *rl ? "\\ssx3_%04u%02u%02u-%02u%02u%02u.log"
-                                   : "\\ssx3_%04u%02u%02u-%02u%02u%02u_stderr.txt", st.wYear, st.wMonth,
-                         st.wDay, st.wHour, st.wMinute, st.wSecond);
-                if (freopen(logp, "w", stderr))
-                    setvbuf(stderr, NULL, _IONBF, 0);
-                else    /* a failed freopen leaves stderr closed: a write would abort */
-                    freopen("NUL", "w", stderr);
-                {
-                    /* latest.txt: which file is this session's ("send me your log") */
-                    char lp[700];
-                    FILE *lf;
-                    snprintf(lp, sizeof lp, "%s\\latest.txt", s_logs_dir);
-                    if ((lf = fopen(lp, "w")) != NULL) {
-                        fprintf(lf, "%s\n", strrchr(logp, '\\') + 1);
-                        fclose(lf);
-                    }
-                }
-                freopen("NUL", "w", stdout);
-            }
-        }
+        session_log_open(s_game_dir);
 #endif
         if (log_pump_start()) {
             extern void (*volatile xbox_before_exit)(void);
@@ -1321,6 +1386,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 
     }
     if (!load_xbe(s_game_xbe, &xbe_data, &xbe_size)) {
+        journal_session_header(NULL, 0, s_game_dir);
         log_msg(LOG_CRITICAL, "SYSTEM", "default.xbe could not be read (%s)", s_game_xbe);
         session_end();
         if (!under_recomplauncher())    /* it shows exit code 2's message (recomplauncher.json) */
@@ -1369,6 +1435,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     /* Step 2: Initialize Xbox memory layout */
     printf("Initializing Xbox memory layout...\n");
     if (!xbox_MemoryLayoutInit(xbe_data, xbe_size)) {
+        log_msg(LOG_CRITICAL, "SYSTEM", "the Xbox memory layout could not be set up");
+        session_end();
         MessageBoxA(NULL, "Failed to initialize Xbox memory layout.\n"
                     "The required virtual address range may be unavailable.",
                     "Recomp", MB_ICONERROR);
@@ -1397,6 +1465,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 
     /* Step 3: Initialize Xbox kernel */
     printf("Initializing Xbox kernel replacement...\n");
+    {
+        extern void (*volatile xbox_log_hook)(int level, const char *subsystem, const char *message);
+        xbox_log_hook = kernel_log;
+    }
     xbox_kernel_init();
 
     /* Step 4: Set game directory for file I/O path translation */
