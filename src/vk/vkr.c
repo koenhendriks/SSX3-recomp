@@ -3730,10 +3730,12 @@ int vkr_hf_replay(VkrContext *c, float t)
      * runs the same command buffers sees its own. */
     memcpy(&hdr[0], &t, 4);
     hdr[1] = c->cap_tab / 16;
-    mem_barrier(c, VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT,
-                VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    /* (vkCmdUpdateBuffer runs in the CLEAR stage, not COPY: ALL_TRANSFER) */
+    mem_barrier(c, VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+                VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
     vkCmdUpdateBuffer(c->cmd, s->buf, 0, sizeof hdr, hdr);
-    mem_barrier(c, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+    mem_barrier(c, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
     for (i = 0; i < c->cap_n; i++) {
         begin_rendering(c, VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT);
