@@ -34,6 +34,9 @@ void log_stamp(char *out, unsigned n);
 /* main.c, once stderr is the session file: start the pump (1 if running)
  * and drain it before the process ends (crash handler, exits). */
 int log_pump_start(void);
+/* Windows, before log_pump_start: the session log is also written to this
+ * file, whatever stderr is (the output a parent program captures; nothing). */
+void log_add_file(const char *path);
 void log_drain(void);
 /* lines seen at WARN / ERROR / CRITICAL and how the session ended (from the
  * [EXIT] / window closed / [CRASH] lines), for the summary */

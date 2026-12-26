@@ -1123,7 +1123,14 @@ All env defaults are set in `src/main.c` only when unset, so a run can override 
     our session log was ssx3_<time>_stderr.txt, so every report carried only
     the toolkit's xbox_kernel.log (written to the cwd; useless beyond "did it
     boot"). Under RecompLauncher (RECOMPLAUNCHER_DATA) the session log is now
-    ssx3_<time>.log.
+    ssx3_<time>.log. Not enough (three v1.0.0 reports, 2026-12-27): with Skip
+    Easy Setup or launcher.exe the pick was still xbox_kernel.log beside the
+    program, and a directly started game wrote only to the output
+    RecompLauncher captures (one FILE for stdout + stderr, not a pipe: the
+    pump had run). Now every player start writes logs\ssx3_<time>.log and
+    ssx3_recomp.log beside the program, and there is no xbox_kernel.log
+    (toolkit xbox_log_hook -> main.c kernel_log). Table: docs/LOGGING.md
+    "Files".
   * "vkCmdPushDescriptorSet entry point not found" (v0.2.7, an older Vulkan
     loader): fixed in v0.2.10 (the function comes from the device).
   * Laptops with two graphics chips: the Vulkan device was the first real

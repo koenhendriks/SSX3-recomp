@@ -602,13 +602,18 @@ static void play(void)
 
 static void open_logs(void)
 {
-    /* The game writes its log to logs\ beside the game folder when it is
-     * not started from a console (main.c). */
+    /* The game writes its log to logs\ in RecompLauncher's data folder or
+     * beside the game folder (main.c session_log_open). */
     char dir[MAX_PATH], logs[MAX_PATH], *slash;
+    const char *rl = getenv("RECOMPLAUNCHER_DATA");
     GetDlgItemTextA(s_wnd, ID_PATH, dir, sizeof dir);
-    GetFullPathNameA(*dir ? dir : s_dir, sizeof logs, logs, NULL);
-    if (*dir && (slash = strrchr(logs, '\\')) != NULL)
-        *slash = 0;
+    if (rl && *rl) {
+        GetFullPathNameA(rl, sizeof logs, logs, NULL);
+    } else {
+        GetFullPathNameA(*dir ? dir : s_dir, sizeof logs, logs, NULL);
+        if (*dir && (slash = strrchr(logs, '\\')) != NULL)
+            *slash = 0;
+    }
     strncat(logs, "\\logs", sizeof logs - strlen(logs) - 1);
     if (!dir_exists(logs)) {
         MessageBoxA(s_wnd, "No logs yet: they appear after the game has run once.", "SSX 3",
