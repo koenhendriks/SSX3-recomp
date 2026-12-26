@@ -6,7 +6,8 @@ entries, 50 "Loading...", 52 the course meter, 60-7F points on their way
 between two entries; 51, drops on the lens, come and go and do not count):
 "torn" is a frame that drew its parts with different offsets, a "jump" a
 frame that drew it elsewhere than the frame before -- both by more than a
-quarter of the way from the middle to the edge. Exit code 1 if any.
+quarter of the way from the middle to the edge. Exit code 1 if any. (For one
+player: in split screen both HUDs log the same entries and all read torn.)
 Usage: python tools/hud_flicker.py stderr.txt [-v]     (-v: every element)
 """
 import collections, re, sys

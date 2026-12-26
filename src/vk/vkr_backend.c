@@ -2620,14 +2620,24 @@ static int be_draw(const Nv2aTarget *t, uint32_t prim, const Nv2aVshOutput *v, u
             /* Only a pass across the whole screen keeps its edge vertices on
              * the edges of the wide frame. Deciding that per vertex stretched
              * panels sliding in from off-screen (the radio box, the briefing)
-             * from the screen edge to the 4:3 middle for a frame or two. */
-            float mn = 1e9f, mx = -1e9f, gw = s_w ? (float)s_w : 640.0f;
+             * from the screen edge to the 4:3 middle for a frame or two. In
+             * split screen a pass covers one player's half, over its whole
+             * height: its outer edge stays too (left in the 4:3 middle it
+             * tinted a part of each half). */
+            float mn = 1e9f, mx = -1e9f, top = 1e9f, bot = -1e9f, gw = s_w ? (float)s_w : 640.0f;
             uint32_t q;
+            int half;
             for (q = 0; q < n; q++) {
                 if (v[q].pos[0] < mn) mn = v[q].pos[0];
                 if (v[q].pos[0] > mx) mx = v[q].pos[0];
+                if (v[q].pos[1] < top) top = v[q].pos[1];
+                if (v[q].pos[1] > bot) bot = v[q].pos[1];
             }
-            st.keep_edges = mx - mn > gw * 0.9f && st.hud_shift == 0.0f;   /* not a HUD batch of both edges */
+            half = (fabsf(mn) < 1.0f && fabsf(mx - gw * 0.5f) < 1.0f)
+                || (fabsf(mn - gw * 0.5f) < 1.0f && fabsf(mx - gw) < 1.0f);
+            half = half && top < 1.0f && bot > (s_h ? (float)s_h : 480.0f) - 1.0f;
+            st.keep_edges = (mx - mn > gw * 0.9f || half)
+                         && st.hud_shift == 0.0f;   /* not a HUD batch of both edges */
             st.clip2d = !offscreen && !st.keep_edges && n && v[0].pos[3] == 1.0f && ssx3_WidescreenNow();
         }
         double t2;
