@@ -177,6 +177,7 @@ struct VkrContext {
     uint32_t qfam;
     VkCommandPool pool;
     VkrFrame fr[VKR_FRAMES + VKR_XFRAMES];
+    double wait_ms;                 /* spent waiting for a slot since vkr_wait_ms */
     int x_next;                     /* the next image slot (0..VKR_XFRAMES-1) */
     int x_ret;                      /* recording in an image slot: the frame slot to go back to, else -1 */
     int cur;                        /* the frame being recorded */
@@ -1922,10 +1923,12 @@ static int begin_cmd(VkrContext *c)
     VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     if (c->recording) return 1;
     /* The frame's previous use must be rendered and read back. */
+    double w0 = vkr_now_ms();
     pthread_mutex_lock(&c->lock);
     while (c->fr[c->cur].busy)
         pthread_cond_wait(&c->freed, &c->lock);
     pthread_mutex_unlock(&c->lock);
+    c->wait_ms += vkr_now_ms() - w0;
     c->cap_set[0].users &= ~(1u << c->cur);     /* that use is over */
     c->cap_set[1].users &= ~(1u << c->cur);
     CK(vkResetFences(c->dev, 1, &c->fence));
@@ -3618,6 +3621,7 @@ void vkr_hf_capture(VkrContext *c, int on)
 {
     struct VkrCap *s = &c->cap_set[c->cap_cur ^ 1];
     void *map;
+    double w0;
     int i;
     c->cap_state = 0;
     if (c->hf_replay)
@@ -3627,11 +3631,13 @@ void vkr_hf_capture(VkrContext *c, int on)
         return;
     /* The other set: this one is read by images that may still be in
      * flight. That one's are two game frames old: done, or nearly. */
+    w0 = vkr_now_ms();
     pthread_mutex_lock(&c->lock);
     for (i = 0; i < VKR_FRAMES + VKR_XFRAMES; i++)
         while ((s->users >> i & 1) && c->fr[i].busy)
             pthread_cond_wait(&c->freed, &c->lock);
     pthread_mutex_unlock(&c->lock);
+    c->wait_ms += vkr_now_ms() - w0;
     s->users = 0;
     if (!s->buf) {
         if (!make_buffer(c, VKR_BUF_BYTES, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT
@@ -3658,6 +3664,15 @@ void vkr_hf_capture(VkrContext *c, int on)
     c->buf_used = 16;
     c->upload_serial++;
     c->cap_state = 1;
+}
+
+/* Time spent waiting for the GPU (a frame's slot, a capture's buffer) since
+ * the last call: what an image costs beyond its submit. */
+double vkr_wait_ms(VkrContext *c)
+{
+    double w = c->wait_ms;
+    c->wait_ms = 0.0;
+    return w;
 }
 
 int vkr_hf_last(VkrContext *c)

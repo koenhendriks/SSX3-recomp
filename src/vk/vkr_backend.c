@@ -3483,6 +3483,7 @@ static void be_flip(const Nv2aTarget *t)
         tp2 = now_ms();
         {
         int reuse;
+        double gpu_wait;
         /* The images' times inside the tick (item 7): a grid at the target
          * rate -- the display's own refreshes when it runs at that rate
          * (#25's grid: 144 Hz gets 2-3 per tick, each on a refresh), else a
@@ -3533,6 +3534,8 @@ static void be_flip(const Nv2aTarget *t)
             if (n_on_frame) nt--;                    /* that point is the frame itself */
         }
         reuse = nt ? hf_reuse() : 0;
+        /* the GPU's time for the last images was waited for since then */
+        gpu_wait = nt ? vkr_wait_ms(s_vk) / nt : 0.0;
         tp3 = now_ms();
         {   /* RECOMP_FPS_STATS: [HFTIME] per game frame, before the images */
             static double pair_ms, ref_ms, prev_ms, t0;
@@ -3555,7 +3558,7 @@ static void be_flip(const Nv2aTarget *t)
             vkr_hf_extra(s_vk, 1, 1);
             x.slot = vkr_flip_submit(s_vk);
             vkr_hf_extra(s_vk, 0, 1);
-            cost_ms = cost_ms * 0.9 + (r1 - r0) * 0.1;
+            cost_ms = cost_ms * 0.9 + (r1 - r0 + gpu_wait) * 0.1;
             {   /* RECOMP_FPS_STATS: where the time goes ([HFTIME] per second) */
                 static double rep_ms, sub_ms, t0;
                 static int nrep;
@@ -3584,6 +3587,7 @@ static void be_flip(const Nv2aTarget *t)
             pthread_cond_signal(&s_job_cond);
             pthread_mutex_unlock(&s_job_lock);
         }
+        (void)vkr_wait_ms(s_vk);                 /* counted in the replays */
         }
     }
     s_hf_cur ^= 1;                              /* this frame becomes "the previous" */

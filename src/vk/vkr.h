@@ -180,6 +180,7 @@ int vkr_hf_last(VkrContext *c);
 int vkr_hf_pairs_begin(VkrContext *c);
 int vkr_hf_prev(VkrContext *c, int i, const float *prev_in, uint32_t in_bytes, const float (*prev_const)[4]);
 int vkr_hf_replay(VkrContext *c, float t);
+double vkr_wait_ms(VkrContext *c);
 void vkr_want_full(VkrContext *c, int on);
 
 #endif
