@@ -33,11 +33,17 @@ the scripts below.
    version it found. The **PAL** (European) disc is the one this port is
    developed and tested on; the **NTSC-U** (North American) disc also plays,
    but its support is in **beta**.
-3. Pick your settings and press **Play**.
+3. Press **Play**.
 
-<img src="docs/screenshots/51-launcher.png" width="760" alt="The launcher: game folder, display (resolution, aspect ratio, frame pacing, frame rate), graphics, audio, game and log options, controllers">
+<img src="docs/screenshots/51-launcher.png" width="520" alt="The launcher: game folder, connected controllers, the Controls button, the HD textures box, a large Play button and Show advanced">
 
-<sub>The launcher. Settings are kept in `launcher.ini`; with "Check for updates" on it tells you when a newer release is out. **Frame rate** (here 144) draws extra frames between the game's own 60 -- see [Frame rates above 60](#features).</sub>
+<sub>The launcher. Everything it does not show runs on the tested defaults: your monitor's resolution and shape, 60 FPS, 4x anti-aliasing, 16x texture filtering, 1.5x draw distance, high shadows.</sub>
+
+**Show advanced** opens every other setting (resolution, frame rate, graphics,
+audio, debug options, logs; [picture](docs/screenshots/55-launcher-advanced.png)).
+Playing from there asks first: with other settings than the defaults things
+can be unstable, flicker or crash. **Hide advanced** goes back to the
+defaults and keeps your advanced choices for next time.
 
 ### With RecompLauncher
 
@@ -101,7 +107,7 @@ starts it.
 | ![briefing](docs/screenshots/35-widescreen-briefing.png) | ![menu](docs/screenshots/37-menu-pillarboxed.png) | ![character select](docs/screenshots/38-character-select-1080p.png) |
 | the race briefing fills the screen | menus keep their 4:3 artwork | character select at 1080p |
 
-**Frame rates above 60** (launcher "Frame rate": 120, 144, 165, 240 or
+**Frame rates above 60** (launcher, Show advanced, "Frame rate": 120, 144, 165, 240 or
 Unlimited; also in the F1 menu, from the next start). The game itself keeps running at 60 updates a second -- its
 physics, timing and speed are untouched -- and the renderer draws extra
 images between the game's frames, each frame's draws blended with the
@@ -111,7 +117,7 @@ menus stay crisp; camera cuts are not blended). It costs one game frame
 3900X, so 240 reaches ~220 there); 144/165 Hz displays get each image on a
 refresh. Needs a resolution above 480p; motion blur is off with it.
 
-Also in the launcher: **5.1 surround** (the game mixes front, centre and
+Also in the launcher's advanced settings: **5.1 surround** (the game mixes front, centre and
 rear speakers), **motion blur** (camera and speed streaks, riders kept
 sharp), a **modern race camera** (smoother follow, wider view with speed,
 landing shake), a **CRT TV shader**, an FPS counter, **fast boot** (the
@@ -148,17 +154,21 @@ Other things in the repository:
 
 On Windows, start **`launcher.exe`** (from the release, or `build\launcher.exe`
 after building): browse to the folder of your SSX 3 rip (it checks that
-`default.xbe` is the build it was made from), pick the display (including the frame rate: 60, or 120 / 144 / 165 / 240 /
-unlimited with frames drawn between the game's), graphics, audio, game and
-log options, see which controllers are connected, and press Play. The
-choices are kept in `launcher.ini`; **Reset to defaults** puts them back.
+`default.xbe` is a build it has a program for), see which controllers are
+connected, bind them under **Controls...**, choose HD textures on or off and
+press Play. **Show advanced** has the rest: display (including the frame
+rate: 60, or 120 / 144 / 165 / 240 / unlimited with frames drawn between the
+game's), graphics, audio, game and log options. The choices are kept in
+`launcher.ini`; they count while the advanced settings are shown, and
+**Reset to defaults** puts them back.
 `tools\package.ps1` builds the release folder and zip (`launcher.exe`,
 `ssx3_recomp.exe`, the HD textures and a player README; no game files).
 
 From a console, `tools\play.bat` starts the game with the defaults, which
 follow your monitor.
 
-On Linux, start **`build-linux/launcher`**. It has the same settings and
+On Linux, start **`build-linux/launcher`**. It always shows all settings
+(no simple window or warning yet), has the same ones and the same
 `launcher.ini`, except Fullscreen, the FPS counter, 5.1 audio, motion blur,
 the modern camera and the update check. `tools/play.sh` starts the game
 directly with the defaults.
@@ -232,7 +242,8 @@ Down picks a line, Left / Right (or Enter / A) changes it, Esc / B or F1
 closes it; opening it during a race pauses the game. Shadow quality, frame
 rate and audio output are listed too but take effect from the next start. **Save as
 launcher defaults** writes the choices to `launcher.ini`, so the launcher
-starts with them next time. Windows only for now.
+starts with them next time (opening with its advanced settings when they are
+not the defaults). Windows only for now.
 
 <img src="docs/screenshots/54-settings-menu-16x9.jpg" width="760" alt="The in-game settings menu over a paused race, Frame rate 144 selected">
 

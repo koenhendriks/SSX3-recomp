@@ -7,6 +7,10 @@
  * launcher and passed to ssx3_recomp.exe as its RECOMP_* settings (the
  * game reads nothing else), so everything here can also be set by hand.
  *
+ * Two windows: the simple one (the game folder, controllers, HD textures and
+ * Play, everything else on its default) and, behind "Show advanced", the one
+ * with every setting, whose Play warns first.
+ *
  * Plain Win32 (no runtime to install). Controllers are listed from XInput,
  * refreshed every second; player N is XInput slot N-1, which is how the
  * game assigns them. With "Check for updates" on, one request at start asks
@@ -38,6 +42,7 @@
 #define XBE_ENTRY_KEY_DEBUG  0x94859D4Bu
 #define RELEASES   "https://github.com/koenhendriks/SSX3-recomp/releases/latest"
 #define WM_UPDATE  (WM_APP + 1)      /* the update check's answer (lParam: malloc'd tag) */
+#define WM_MODE    (WM_APP + 2)      /* rebuild the window: wParam 1 = advanced, 0 = simple */
 
 enum {
     ID_PATH = 100, ID_BROWSE, ID_STATUS,
@@ -45,7 +50,7 @@ enum {
     ID_MBLUR, ID_CAM, ID_FPS, ID_HDTEX,
     ID_SKIPINTRO, ID_FASTBOOT, ID_DEBUGMENU, ID_MONEY, ID_UPDATES, ID_LOGLEVEL,
     ID_PAD0, ID_PAD1, ID_PAD2, ID_PAD3, ID_KEYS,
-    ID_LOGS, ID_RESET, ID_PLAY, ID_UPDATE, ID_CONTROLS,
+    ID_LOGS, ID_RESET, ID_PLAY, ID_UPDATE, ID_CONTROLS, ID_ADVANCED,
     ID_TIMER = 1
 };
 
@@ -121,11 +126,13 @@ static const struct { const char *label, *value; } k_msaa[] = {
 
 static HINSTANCE s_inst;
 static HWND s_wnd;
-static HFONT s_font, s_bold, s_title;
+static HFONT s_font, s_bold, s_title, s_play;
 static int s_dpi = 96;
 static char s_dir[MAX_PATH];        /* the launcher's folder */
 static char s_ini[MAX_PATH];
 static int s_game_ok;
+static int s_advanced;              /* every setting shown and used (launcher.ini advanced) */
+static char s_update_text[128];     /* the update line, kept over a rebuild */
 static HBRUSH s_bg;
 
 static int S(int v) { return MulDiv(v, s_dpi, 96); }
@@ -342,8 +349,12 @@ static const struct { int id, combo; const char *key; int def; } k_settings[] = 
 };
 #define NSETTINGS ((int)(sizeof k_settings / sizeof k_settings[0]))
 
+/* The values, also of the settings the simple window does not show. */
+static int s_val[NSETTINGS];
+
 static void set_control(int i, int v)
 {
+    s_val[i] = v;
     if (k_settings[i].combo)
         SendDlgItemMessageA(s_wnd, k_settings[i].id, CB_SETCURSEL, (WPARAM)v, 0);
     else
@@ -352,9 +363,23 @@ static void set_control(int i, int v)
 
 static int get_control(int i)
 {
+    if (!GetDlgItem(s_wnd, k_settings[i].id))
+        return s_val[i];
     if (k_settings[i].combo)
         return (int)SendDlgItemMessageA(s_wnd, k_settings[i].id, CB_GETCURSEL, 0, 0);
     return IsDlgButtonChecked(s_wnd, k_settings[i].id) == BST_CHECKED;
+}
+
+/* What Play uses for a setting. The simple window plays on the defaults (the
+ * combination that is tested) for everything it does not show; the saved
+ * values are left alone and come back with "Show advanced". */
+static int setting(int id)
+{
+    int i;
+    for (i = 0; i < NSETTINGS; i++)
+        if (k_settings[i].id == id)
+            return s_advanced || id == ID_HDTEX ? get_control(i) : k_settings[i].def;
+    return 0;
 }
 
 static void load_settings(void)
@@ -381,6 +406,7 @@ static void save_settings(void)
     int i;
     GetDlgItemTextA(s_wnd, ID_PATH, dir, sizeof dir);
     WritePrivateProfileStringA("launcher", "game_dir", dir, s_ini);
+    WritePrivateProfileStringA("launcher", "advanced", s_advanced ? "1" : "0", s_ini);
     for (i = 0; i < NSETTINGS; i++) {
         snprintf(b, sizeof b, "%d", get_control(i));
         WritePrivateProfileStringA("launcher", k_settings[i].key, b, s_ini);
@@ -458,6 +484,13 @@ out:
 
 static int s_update_newer;
 
+static void set_update_text(const char *t)
+{
+    snprintf(s_update_text, sizeof s_update_text, "%s", t);
+    SetDlgItemTextA(s_wnd, ID_UPDATE, s_update_text);
+    InvalidateRect(GetDlgItem(s_wnd, ID_UPDATE), NULL, TRUE);
+}
+
 static void update_answer(char *tag)
 {
     char t[128];
@@ -469,8 +502,7 @@ static void update_answer(char *tag)
         snprintf(t, sizeof t, "Latest release: %s (click to open)", tag);
     else
         snprintf(t, sizeof t, "Up to date");
-    SetDlgItemTextA(s_wnd, ID_UPDATE, t);
-    InvalidateRect(GetDlgItem(s_wnd, ID_UPDATE), NULL, TRUE);
+    set_update_text(t);
     free(tag);
 }
 
@@ -479,8 +511,8 @@ static void update_answer(char *tag)
 static void play(void)
 {
     char exe[MAX_PATH], dir[MAX_PATH], cmd[MAX_PATH + 2];
-    int res = (int)SendDlgItemMessageA(s_wnd, ID_RES, CB_GETCURSEL, 0, 0);
-    int asp = (int)SendDlgItemMessageA(s_wnd, ID_ASPECT, CB_GETCURSEL, 0, 0);
+    int res = setting(ID_RES);
+    int asp = setting(ID_ASPECT);
     STARTUPINFOA si;
     PROCESS_INFORMATION pi;
 
@@ -492,6 +524,14 @@ static void play(void)
         return;
     }
     save_settings();
+    if (s_advanced
+        && MessageBoxA(s_wnd, "You are about to play with the advanced settings.\n\n"
+                       "With these, everything can be unstable or flickery, or the game can even crash. "
+                       "For a stable experience use the normal, default play: press Cancel, then "
+                       "\"Hide advanced\", then Play.\n\n"
+                       "Play with the advanced settings anyway?",
+                       "SSX 3 - advanced settings", MB_OKCANCEL | MB_ICONWARNING) != IDOK)
+        return;
     GetDlgItemTextA(s_wnd, ID_PATH, dir, sizeof dir);
     /* The game's settings, inherited through the environment. */
     SetEnvironmentVariableA("RECOMP_GAME_DIR", dir);
@@ -501,45 +541,45 @@ static void play(void)
     SetEnvironmentVariableA("RECOMP_WIDESCREEN", asp >= 0 && asp < (int)(sizeof k_aspect / sizeof k_aspect[0])
                                                  ? k_aspect[asp].value : "auto");
     {
-        int pc = (int)SendDlgItemMessageA(s_wnd, ID_PACING, CB_GETCURSEL, 0, 0);
+        int pc = setting(ID_PACING);
         SetEnvironmentVariableA("RECOMP_PRESENT_TIMING", pc >= 0 && pc < (int)(sizeof k_pacing / sizeof k_pacing[0])
                                                          ? k_pacing[pc].value : "auto");
-        int aa = (int)SendDlgItemMessageA(s_wnd, ID_MSAA, CB_GETCURSEL, 0, 0);
+        int aa = setting(ID_MSAA);
         SetEnvironmentVariableA("RECOMP_MSAA", aa >= 0 && aa < (int)(sizeof k_msaa / sizeof k_msaa[0])
                                                ? k_msaa[aa].value : NULL);
-        aa = (int)SendDlgItemMessageA(s_wnd, ID_ANISO, CB_GETCURSEL, 0, 0);
+        aa = setting(ID_ANISO);
         SetEnvironmentVariableA("RECOMP_ANISO", aa >= 0 && aa < (int)(sizeof k_aniso / sizeof k_aniso[0])
                                                 ? k_aniso[aa].value : NULL);
-        aa = (int)SendDlgItemMessageA(s_wnd, ID_DRAWDIST, CB_GETCURSEL, 0, 0);
+        aa = setting(ID_DRAWDIST);
         SetEnvironmentVariableA("RECOMP_DRAW_DIST", aa >= 0 && aa < (int)(sizeof k_drawdist / sizeof k_drawdist[0])
                                                     ? k_drawdist[aa].value : NULL);
-        aa = (int)SendDlgItemMessageA(s_wnd, ID_SHADOWS, CB_GETCURSEL, 0, 0);
+        aa = setting(ID_SHADOWS);
         SetEnvironmentVariableA("RECOMP_SHADOW_RES", aa >= 0 && aa < (int)(sizeof k_shadows / sizeof k_shadows[0])
                                                      ? k_shadows[aa].value : NULL);
-        aa = (int)SendDlgItemMessageA(s_wnd, ID_AUDIO, CB_GETCURSEL, 0, 0);
+        aa = setting(ID_AUDIO);
         SetEnvironmentVariableA("RECOMP_AUDIO_CHANNELS", aa >= 0 && aa < (int)(sizeof k_audio / sizeof k_audio[0])
                                                          ? k_audio[aa].value : NULL);
     }
-    SetEnvironmentVariableA("RECOMP_FULLSCREEN", IsDlgButtonChecked(s_wnd, ID_FULLSCREEN) ? "1" : NULL);
-    SetEnvironmentVariableA("RECOMP_CRT", IsDlgButtonChecked(s_wnd, ID_CRT) ? "1" : NULL);
+    SetEnvironmentVariableA("RECOMP_FULLSCREEN", setting(ID_FULLSCREEN) ? "1" : NULL);
+    SetEnvironmentVariableA("RECOMP_CRT", setting(ID_CRT) ? "1" : NULL);
     {
         /* Frame rate above 60: frames are rendered between the game's;
          * motion blur is not applied to those and would flicker: off. */
-        int fr = (int)SendDlgItemMessageA(s_wnd, ID_FRAMERATE, CB_GETCURSEL, 0, 0);
+        int fr = setting(ID_FRAMERATE);
         const char *fv = fr > 0 && fr < (int)(sizeof k_framerate / sizeof k_framerate[0]) ? k_framerate[fr].value : NULL;
         SetEnvironmentVariableA("RECOMP_FPS", fv);
-        SetEnvironmentVariableA("RECOMP_MBLUR", IsDlgButtonChecked(s_wnd, ID_MBLUR) && !fv ? "0.5" : NULL);
+        SetEnvironmentVariableA("RECOMP_MBLUR", setting(ID_MBLUR) && !fv ? "0.5" : NULL);
     }
-    SetEnvironmentVariableA("RECOMP_CAM", IsDlgButtonChecked(s_wnd, ID_CAM) ? "1" : NULL);
-    SetEnvironmentVariableA("RECOMP_FPS_OVERLAY", IsDlgButtonChecked(s_wnd, ID_FPS) ? "1" : NULL);
-    SetEnvironmentVariableA("RECOMP_HDTEX", IsDlgButtonChecked(s_wnd, ID_HDTEX) ? NULL : "0");
-    SetEnvironmentVariableA("RECOMP_HUD_EDGES", IsDlgButtonChecked(s_wnd, ID_HUDEDGES) ? NULL : "0");
-    SetEnvironmentVariableA("RECOMP_SKIP_INTRO", IsDlgButtonChecked(s_wnd, ID_SKIPINTRO) ? "1" : "0");
-    SetEnvironmentVariableA("RECOMP_FAST_BOOT", IsDlgButtonChecked(s_wnd, ID_FASTBOOT) ? NULL : "0");
-    SetEnvironmentVariableA("RECOMP_DEBUG_MENU", IsDlgButtonChecked(s_wnd, ID_DEBUGMENU) ? "1" : NULL);
-    SetEnvironmentVariableA("RECOMP_MONEY_CHEAT", IsDlgButtonChecked(s_wnd, ID_MONEY) ? "1" : NULL);
+    SetEnvironmentVariableA("RECOMP_CAM", setting(ID_CAM) ? "1" : NULL);
+    SetEnvironmentVariableA("RECOMP_FPS_OVERLAY", setting(ID_FPS) ? "1" : NULL);
+    SetEnvironmentVariableA("RECOMP_HDTEX", setting(ID_HDTEX) ? NULL : "0");
+    SetEnvironmentVariableA("RECOMP_HUD_EDGES", setting(ID_HUDEDGES) ? NULL : "0");
+    SetEnvironmentVariableA("RECOMP_SKIP_INTRO", setting(ID_SKIPINTRO) ? "1" : "0");
+    SetEnvironmentVariableA("RECOMP_FAST_BOOT", setting(ID_FASTBOOT) ? NULL : "0");
+    SetEnvironmentVariableA("RECOMP_DEBUG_MENU", setting(ID_DEBUGMENU) ? "1" : NULL);
+    SetEnvironmentVariableA("RECOMP_MONEY_CHEAT", setting(ID_MONEY) ? "1" : NULL);
     {
-        int ll = (int)SendDlgItemMessageA(s_wnd, ID_LOGLEVEL, CB_GETCURSEL, 0, 0);
+        int ll = setting(ID_LOGLEVEL);
         SetEnvironmentVariableA("RECOMP_LOG_LEVEL", ll >= 0 && ll < (int)(sizeof k_loglevel / sizeof k_loglevel[0])
                                                     ? k_loglevel[ll].value : NULL);
     }
@@ -997,8 +1037,20 @@ static void controls_open(void)
     r.left = 0; r.top = 0; r.right = S(840); r.bottom = S(i);
     AdjustWindowRectEx(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, FALSE, 0);
     GetWindowRect(s_wnd, &pr);
-    SetWindowPos(s_ctl, NULL, pr.left + ((pr.right - pr.left) - (r.right - r.left)) / 2,
-                 pr.top + 30, r.right - r.left, r.bottom - r.top, SWP_NOZORDER);
+    {
+        /* centred on the launcher, which can be the narrower one: kept on
+         * its display */
+        MONITORINFO mi;
+        int x = pr.left + ((pr.right - pr.left) - (r.right - r.left)) / 2, y = pr.top + 30;
+        mi.cbSize = sizeof mi;
+        if (GetMonitorInfoA(MonitorFromWindow(s_wnd, MONITOR_DEFAULTTOPRIMARY), &mi)) {
+            if (x + (r.right - r.left) > mi.rcWork.right) x = mi.rcWork.right - (r.right - r.left);
+            if (y + (r.bottom - r.top) > mi.rcWork.bottom) y = mi.rcWork.bottom - (r.bottom - r.top);
+            if (x < mi.rcWork.left) x = mi.rcWork.left;
+            if (y < mi.rcWork.top) y = mi.rcWork.top;
+        }
+        SetWindowPos(s_ctl, NULL, x, y, r.right - r.left, r.bottom - r.top, SWP_NOZORDER);
+    }
     s_cap_row = -1;
     controls_show();
     EnableWindow(s_wnd, FALSE);
@@ -1029,6 +1081,9 @@ static void make_fonts(void)
     lf.lfHeight = -MulDiv(16, s_dpi, 72);
     lf.lfWeight = FW_BOLD;
     s_title = CreateFontIndirectA(&lf);
+    lf.lfHeight = -MulDiv(14, s_dpi, 72);
+    lf.lfWeight = FW_SEMIBOLD;
+    s_play = CreateFontIndirectA(&lf);
 }
 
 /* A label and a dropdown filled from a table, one row. */
@@ -1069,7 +1124,70 @@ static void pacing_note(void)
     SetDlgItemTextA(s_wnd, ID_PACENOTE, text);
 }
 
-static void build(void)
+/* The window's client area to w x h (96-DPI units): around its own centre,
+ * inside the work area of the display it is on. */
+static void fit_window(int w, int h)
+{
+    RECT r = {0, 0, S(w), S(h)}, o;
+    MONITORINFO mi;
+    int x, y;
+    AdjustWindowRectEx(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, FALSE, 0);
+    w = r.right - r.left;
+    h = r.bottom - r.top;
+    GetWindowRect(s_wnd, &o);
+    x = (o.left + o.right - w) / 2;
+    y = (o.top + o.bottom - h) / 2;
+    mi.cbSize = sizeof mi;
+    if (GetMonitorInfoA(MonitorFromWindow(s_wnd, MONITOR_DEFAULTTOPRIMARY), &mi)) {
+        if (x + w > mi.rcWork.right) x = mi.rcWork.right - w;
+        if (y + h > mi.rcWork.bottom) y = mi.rcWork.bottom - h;
+        if (x < mi.rcWork.left) x = mi.rcWork.left;
+        if (y < mi.rcWork.top) y = mi.rcWork.top;
+    }
+    SetWindowPos(s_wnd, NULL, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+/* The window players get: the game folder, the controllers and their
+ * bindings, the HD textures and Play. Everything else is on its default. */
+static void build_simple(void)
+{
+    int y = 16, i, x = 24, w = 472;
+    add("STATIC", "SSX 3", 0, -1, x, y, 84, 30, s_title);
+    add("STATIC", SSX3_BUILD_COMMIT, 0, -1, x + 88, y + 11, 150, 18, s_font);
+    add("STATIC", "", SS_NOTIFY | SS_RIGHT, ID_UPDATE, x + w - 232, y + 11, 232, 18, s_font);
+    y += 48;
+
+    add("STATIC", "Game files", 0, -1, x, y, w, 18, s_bold);
+    y += 22;
+    add("EDIT", "", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, ID_PATH, x, y, w - 98, 24, s_font);
+    add("BUTTON", "Browse...", BS_PUSHBUTTON | WS_TABSTOP, ID_BROWSE, x + w - 90, y - 1, 90, 26, s_font);
+    y += 30;
+    add("STATIC", "", 0, ID_STATUS, x, y, w, 34, s_font);   /* two lines: the messages are long */
+    y += 44;
+
+    add("STATIC", "Controllers", 0, -1, x, y, w, 18, s_bold);
+    y += 22;
+    for (i = 0; i < 4; i++, y += 21)
+        add("STATIC", "", 0, ID_PAD0 + i, x, y, w, 20, s_font);
+    y += 6;
+    add("BUTTON", "Controls...", BS_PUSHBUTTON | WS_TABSTOP, ID_CONTROLS, x, y, 100, 28, s_font);
+    add("STATIC", "Bind any key or controller input to any button.", 0, -1, x + 112, y + 6, w - 112, 20, s_font);
+    y += 44;
+
+    add("BUTTON", "HD textures (Bl4ckH4nd's HD texture pack)", BS_AUTOCHECKBOX | WS_TABSTOP, ID_HDTEX,
+        x, y, w, 22, s_font);
+    y += 38;
+
+    add("BUTTON", "Play", BS_DEFPUSHBUTTON | WS_TABSTOP, ID_PLAY, x, y, w, 52, s_play);
+    y += 66;
+    add("BUTTON", "Show advanced", BS_PUSHBUTTON | WS_TABSTOP, ID_ADVANCED, x, y, 120, 28, s_font);
+    add("STATIC", "In game:  F1 settings   F11 fullscreen", SS_RIGHT, -1, x + 132, y + 6, w - 132, 20, s_font);
+    y += 44;
+    fit_window(w + 2 * x, y);
+}
+
+/* The window with every setting. */
+static void build_advanced(void)
 {
     int y = 14, ya, yb, i, xa = 20, xb = 450;
     HWND cb;
@@ -1177,14 +1295,54 @@ static void build(void)
     add("STATIC", "In game:  F1 settings   F3 FPS   F4 HD textures   F5 draw distance   F6 shadows   F7 boost   "
         "F8 autopilot   F11 fullscreen   F12 mark a problem", 0, -1, 20, y, 820, 20, s_font);
     y += 30;
-    add("BUTTON", "Reset to defaults", BS_PUSHBUTTON | WS_TABSTOP, ID_RESET, 20, y, 130, 30, s_font);
+    add("BUTTON", "Hide advanced", BS_PUSHBUTTON | WS_TABSTOP, ID_ADVANCED, 20, y, 130, 30, s_font);
+    add("BUTTON", "Reset to defaults", BS_PUSHBUTTON | WS_TABSTOP, ID_RESET, 160, y, 130, 30, s_font);
     add("BUTTON", "Play", BS_DEFPUSHBUTTON | WS_TABSTOP, ID_PLAY, 720, y, 120, 30, s_bold);
     y += 46;
-    {
-        RECT r = {0, 0, S(860), S(y)};
-        AdjustWindowRectEx(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, FALSE, 0);
-        SetWindowPos(s_wnd, NULL, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER);
-    }
+    fit_window(860, y);
+}
+
+/* Installed by RecompLauncher (it sets RECOMPLAUNCHER=1): it brings every
+ * release itself, so no update check of our own. */
+static int under_recomplauncher(void)
+{
+    const char *rl = getenv("RECOMPLAUNCHER");
+    return rl && *rl && *rl != '0';
+}
+
+static void build(void)
+{
+    if (s_advanced)
+        build_advanced();
+    else
+        build_simple();
+    SetDlgItemTextA(s_wnd, ID_UPDATE, s_update_text);
+    if (under_recomplauncher())
+        EnableWindow(GetDlgItem(s_wnd, ID_UPDATES), FALSE);
+}
+
+/* "Show advanced" / "Hide advanced": the other window's controls in place of
+ * these, with the same values. */
+static void set_mode(int advanced)
+{
+    char dir[MAX_PATH];
+    HWND c;
+    int i;
+    GetDlgItemTextA(s_wnd, ID_PATH, dir, sizeof dir);
+    for (i = 0; i < NSETTINGS; i++)
+        s_val[i] = get_control(i);
+    while ((c = GetWindow(s_wnd, GW_CHILD)) != NULL)
+        DestroyWindow(c);
+    s_advanced = advanced;
+    build();
+    for (i = 0; i < NSETTINGS; i++)
+        set_control(i, s_val[i]);
+    SetDlgItemTextA(s_wnd, ID_PATH, dir);
+    update_status();
+    update_pads();
+    save_settings();
+    RedrawWindow(s_wnd, NULL, NULL, RDW_ERASE | RDW_INVALIDATE | RDW_ALLCHILDREN);
+    SetFocus(GetDlgItem(s_wnd, ID_ADVANCED));
 }
 
 static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
@@ -1201,6 +1359,9 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
         case ID_LOGS: open_logs(); return 0;
         case ID_RESET: reset_settings(); return 0;
         case ID_CONTROLS: controls_open(); return 0;
+        case ID_ADVANCED:       /* posted: the button is still in its click */
+            PostMessageA(h, WM_MODE, !s_advanced, 0);
+            return 0;
         case ID_UPDATE:
             if (s_update_newer && HIWORD(w) == STN_CLICKED)
                 ShellExecuteA(h, "open", RELEASES, NULL, NULL, SW_SHOWNORMAL);
@@ -1209,6 +1370,10 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
         break;
     case WM_UPDATE:
         update_answer((char *)l);
+        return 0;
+    case WM_MODE:
+        if ((int)w != s_advanced)       /* two clicks queued: one change */
+            set_mode((int)w);
         return 0;
     case WM_SETCURSOR:
         if ((HWND)w == GetDlgItem(h, ID_UPDATE) && s_update_newer) {
@@ -1281,20 +1446,19 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show)
                             CW_USEDEFAULT, CW_USEDEFAULT, S(860), S(600), NULL, NULL, inst, NULL);
     if (!s_wnd)
         return 1;
+    s_advanced = GetPrivateProfileIntA("launcher", "advanced", 0, s_ini) != 0;
     build();
     load_settings();
     update_pads();
     SetTimer(s_wnd, ID_TIMER, 1000, NULL);
-    {
-        /* Installed by RecompLauncher (it sets RECOMPLAUNCHER=1): it brings
-         * every release itself, so no update check of our own. */
-        const char *rl = getenv("RECOMPLAUNCHER");
-        if (rl && *rl && *rl != '0') {
-            SetDlgItemTextA(s_wnd, ID_UPDATE, "RecompLauncher keeps this up to date");
-            EnableWindow(GetDlgItem(s_wnd, ID_UPDATES), FALSE);
-        } else if (IsDlgButtonChecked(s_wnd, ID_UPDATES) == BST_CHECKED) {
-            CloseHandle(CreateThread(NULL, 0, update_thread, NULL, 0, NULL));
-        }
+    if (under_recomplauncher()) {
+        set_update_text("RecompLauncher keeps this up to date");
+    } else {
+        /* the player's own choice also counts in the simple window */
+        int i;
+        for (i = 0; i < NSETTINGS; i++)
+            if (k_settings[i].id == ID_UPDATES && get_control(i))
+                CloseHandle(CreateThread(NULL, 0, update_thread, NULL, 0, NULL));
     }
     {
         /* centre on the screen */

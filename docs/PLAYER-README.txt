@@ -12,7 +12,12 @@ SSX 3 -- static recompilation for Windows
    default.xbe. The launcher checks that it is SSX 3 and says which
    version. The PAL (European) disc is the best tested and recommended;
    the NTSC-U (North American) disc also plays, but its support is in beta.
-   Choose resolution, aspect ratio, CRT shader and so on, then press Play.
+   Then press Play. Everything else runs on the tested defaults.
+
+   "Show advanced" in the launcher has all other settings (resolution, frame
+   rate, graphics, audio, logs ...). With those the game can be unstable,
+   flicker or crash, so Play asks first; "Hide advanced" goes back to the
+   defaults and keeps your choices for next time.
 
 Requirements
   - Windows 10 or 11, 64-bit
@@ -57,11 +62,12 @@ HD textures
   them off.
 
 Saves are written next to the game files (UDATA). Logs go to a logs
-folder next to the game folder; "Open logs" in the launcher shows them.
+folder next to the game folder; "Open logs" in the launcher (under "Show
+advanced") shows them.
 
 Smoothness and variable refresh
-  The game runs at 60 frames a second, and "Frame pacing: Auto" in the
-  launcher shows them evenly:
+  The game runs at 60 frames a second, and "Frame pacing: Auto" (the
+  default; "Show advanced" in the launcher) shows them evenly:
   - On a 60, 120 or 240 Hz display every frame is on screen for the same
     time.
   - On a G-Sync / FreeSync / HDMI VRR display (turn it on in the graphics
@@ -73,7 +79,8 @@ Smoothness and variable refresh
     pacing. Turn variable refresh on, or set the display to 120 Hz.
 
 Frame rate above 60
-  "Frame rate" in the launcher (also in the F1 menu, from the next start)
+  "Frame rate" under "Show advanced" in the launcher (also in the F1 menu,
+  from the next start)
   shows 120, 144, 165, 240 or as many frames a second as the PC can draw.
   The game still runs at 60 -- same speed, same physics -- and the extra
   frames are drawn between the game's own, blended from one to the next.
@@ -87,12 +94,12 @@ Frame rate above 60
 Reporting a problem
   Every session writes a log: the settings, the menus and events you
   played, results, saves, frame rate per event, warnings and errors, and
-  how the session ended. "Open logs" in the launcher opens the folder with
-  the newest log selected (latest.txt names it too) -- send that file.
+  how the session ended. "Open logs" in the launcher (under "Show advanced")
+  opens the folder with the newest log selected (latest.txt names it too) -- send that file.
   - Saw something wrong? Press F12 right away (or click both thumbsticks).
     That marks the moment in the log and saves a picture of the screen
     next to it (mark_<time>.png); send that too.
-  - "Log detail" in the launcher: Normal is right for playing. Detailed or
+  - "Log detail" (also under "Show advanced"): Normal is right for playing. Detailed or
     Everything write much more (and bigger files); use them when asked to.
   - After a crash the log ends with the crash report, and a crash_<time>.dmp
     is left next to it; send both.

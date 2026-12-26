@@ -1060,6 +1060,17 @@ All env defaults are set in `src/main.c` only when unset, so a run can override 
   tools\package.ps1 -> dist\SSX3-recomp(.zip): both exes, LICENSE, keys
   example, docs/PLAYER-README.txt. Probes: work\probe\launcher_shot.ps1
   (PrintWindow capture, -Play posts the Play button), launcher_play.ps1.
+  TWO WINDOWS (2026-12-26, owner's request; Windows launcher only, not
+  launcher_sdl.c): build_simple() = game folder, controllers, Controls...,
+  HD textures, Play; build_advanced() = everything, behind "Show advanced"
+  (launcher.ini advanced=0|1, 0 when missing), and its Play asks first
+  (MessageBox). play() reads every setting through setting(id): in the
+  simple window the k_settings default for all but ID_HDTEX. The saved
+  values are not touched (s_val[] holds those without a control on screen).
+  A new setting needs a stable default in k_settings: that is what most
+  players run. The F1 menu's save writes advanced=1 when a saved value is
+  not the default (k_items[].def: keep in step with k_settings). Probe:
+  work\probe\launcher_modes.ps1 (both windows, the popup, what the game got).
 - RECOMPLAUNCHER (2026-12-12, issue #43): `recomplauncher.json` (repo root,
   copied to the top of the release zip by tools\package.ps1; schema
   https://recomplauncher.com/schema/recomplauncher.json, guide
