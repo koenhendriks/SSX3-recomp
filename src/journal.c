@@ -133,7 +133,9 @@ static void xbe_line(const uint8_t *xbe, size_t size, const char *game_dir)
     uint32_t base, cert, off, id, ver;
     char name[41];
     int i;
-    if (!xbe || size < 0x200 || memcmp(xbe, "XBEH", 4)) {
+    if (!xbe)                           /* not found or unreadable: main.c says so */
+        return;
+    if (size < 0x200 || memcmp(xbe, "XBEH", 4)) {
         log_msg(LOG_WARN, "SYSTEM", "game folder %s: default.xbe has no XBE header", game_dir);
         return;
     }
@@ -213,10 +215,11 @@ static void settings_lines(void)
         res_words(res, sizeof res), aspect_words(),
         env_or("RECOMP_MSAA", "4"), env_or("RECOMP_ANISO", "16"), env_or("RECOMP_DRAW_DIST", "1.5"),
         env_or("RECOMP_SHADOW_RES", "4"));
-    ADD(" audio %s channels, %s, HD textures %s, HUD at the edges %s, menus %s, frame pacing %s",
+    ADD(" audio %s channels, %s, HD textures %s, HUD at the edges %s, menus %s, frame rate %s, frame pacing %s",
         env_or("RECOMP_AUDIO_CHANNELS", "2"), env_on("RECOMP_FULLSCREEN", 0) ? "fullscreen" : "windowed",
         hd && hd[0] == '0' && !hd[1] ? "off" : "on", env_on("RECOMP_HUD_EDGES", 1) ? "on" : "off",
         env_on("RECOMP_MENU_STRETCH", 0) ? "stretched" : "4:3",
+        atoi(env_or("RECOMP_FPS", "60")) ? env_or("RECOMP_FPS", "60") : "unlimited",
         env_or("RECOMP_PRESENT_TIMING", "auto"));
     log_msg(LOG_INFO, "SETTINGS", "%s", buf);
     n = 0;

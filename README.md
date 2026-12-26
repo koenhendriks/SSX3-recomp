@@ -59,8 +59,8 @@ play.
 Under RecompLauncher everything the game writes goes in the install's
 `recompdata\` folder: saves in `recompdata\saves\UDATA`, the emulated hard
 disk in `recompdata\system`, logs in `recompdata\logs` (the Saves and Logs
-buttons open them; there the session log is named `ssx3_<time>.log`, so a
-report sent from RecompLauncher carries it). The Windows release has a
+buttons open them). A report sent from RecompLauncher carries the session's log
+(see "Logs" under [Play](#play)). The Windows release has a
 program for each disc version: `ssx3_recomp.exe` (PAL) hands over to
 `ssx3_recomp_ntsc.exe` when the files are the NTSC-U disc's, however the game
 was started. Any other copy is refused with a message. Saves from `launcher.exe` (`%LOCALAPPDATA%\xboxrecomp\UDATA`,
@@ -269,8 +269,10 @@ on through every event until pressed again (`RECOMP_BOOST_CHEAT=1` /
 **Controller.** An Xbox/XInput controller works without setup, rumble
 included; two controllers enable Multi Play.
 
-**Logs.** Each run's log is kept in `logs\` (the last 20; `logs\latest.txt`
-names the newest). At the default level it reads as the session's story --
+**Logs.** Each run's log is kept as `logs\ssx3_<time>.log` beside the game
+folder (the last 20; `logs\latest.txt` names the newest), with a copy of the
+newest beside the program (`ssx3_recomp.log`). Your home folder is written as
+`%USERPROFILE%` in it. At the default level it reads as the session's story --
 settings, menus, events with results and frame rate, saves, money spent,
 warnings, how it ended; the launcher's "Log detail" (or
 `RECOMP_LOG_LEVEL=trace|debug|info|warn|error|critical`) turns detail up or

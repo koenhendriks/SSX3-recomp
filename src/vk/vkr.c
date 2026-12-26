@@ -24,6 +24,7 @@
 #define strtok_r strtok_s
 #else
 #include <time.h>
+#include <unistd.h>
 #endif
 
 /* Fetched from the device: loaders before Vulkan 1.4 (Ubuntu 24.04's 1.3.275)
@@ -65,6 +66,7 @@ static double vkr_now_ms(void)
 #define VKR_XFRAMES 4
 #define VKR_SPEC_WORDS 39               /* xbox.frag SPEC + S0..S37 */
 #define VKR_PIPE_INDEX 8192
+enum { PJ_QUEUED, PJ_BUILDING, PJ_DONE };   /* PipeEntry.state */
 
 struct VkrTex {
     uint64_t key;
@@ -201,23 +203,27 @@ struct VkrContext {
     int tags;                                  /* rider tags on: main-target draws write theirs to alpha */
 
     /* Pipelines by key: blend/topology/... (8 words) + the fragment
-     * shader's specialization (VKR_SPEC_WORDS, see spec_words). A
-     * specialized one is compiled by the worker (pipe_worker) while draws
-     * use the interpreting one; pipe stays VK_NULL_HANDLE until then. */
+     * shader's specialization (VKR_SPEC_WORDS, see spec_words; all 0 = the
+     * interpreting one). The workers (pipe_worker) compile them; draws use
+     * the interpreting one until the specialized one is done. */
     struct PipeEntry {
         uint32_t key[8 + VKR_SPEC_WORDS];
         VkPipeline pipe;                /* render thread */
-        VkPipeline built;               /* the worker's result, under pj_lock */
+        VkPipeline built;               /* the compiled one, under pj_lock */
         struct PipeEntry *next_job;
-        int pending;                    /* queued or compiling (render thread) */
+        int state;                      /* PJ_*, under pj_lock */
+        int warm;                       /* one of pipe_prewarm's */
+        int pending;                    /* not taken from built yet (render thread) */
     } **pipes;
     int npipes, cappipes;
     int pipe_index[VKR_PIPE_INDEX];     /* open addressing: pipes[] index + 1, 0 = empty */
     int spec, spec_sync;                /* RECOMP_VKR_SPEC (default 1), RECOMP_VKR_SPEC_SYNC */
     pthread_mutex_t pj_lock;
     pthread_cond_t pj_cond;
-    struct PipeEntry *pj_head, *pj_tail;
-    int pj_started, pj_quit, pj_done;
+    struct PipeEntry *pj_head[2], *pj_tail[2];  /* queues: [0] specialized, [1] interpreting */
+    int pj_threads, pj_first, pj_quit;  /* workers running; the first one has begun */
+    int warm_n, warm_left;              /* pipe_prewarm's: queued, not done yet */
+    double warm_t0;
     struct SamplerEntry { uint32_t key; VkSampler s; } samplers[64];
     int nsamplers;
 
@@ -1035,40 +1041,82 @@ static VkPipeline create_pipeline(VkrContext *c, const uint32_t *key)
     return pipe;
 }
 
-/* Compiles specialized pipelines in the background: one took ~90 ms on
- * Honeykrisp (once; Mesa's disk cache has it after that). */
+/* The next job of queue q, or NULL. Under pj_lock. */
+static struct PipeEntry *pipe_pop(VkrContext *c, int q)
+{
+    struct PipeEntry *e = c->pj_head[q];
+    if (e) {
+        if (!(c->pj_head[q] = e->next_job))
+            c->pj_tail[q] = NULL;
+        e->next_job = NULL;
+    }
+    return e;
+}
+
+/* Take a job out of the middle of its queue. Under pj_lock. */
+static void pipe_unqueue(VkrContext *c, struct PipeEntry *e)
+{
+    int q = !e->key[8];
+    struct PipeEntry **pp = &c->pj_head[q], *prev = NULL;
+    while (*pp != e) {
+        prev = *pp;
+        pp = &prev->next_job;
+    }
+    *pp = e->next_job;
+    if (c->pj_tail[q] == e)
+        c->pj_tail[q] = prev;
+    e->next_job = NULL;
+}
+
+/* Compile a job taken off its queue. Under pj_lock, dropped meanwhile. */
+static void pipe_build(VkrContext *c, struct PipeEntry *e)
+{
+    VkPipeline p;
+    e->state = PJ_BUILDING;
+    pthread_mutex_unlock(&c->pj_lock);
+    p = create_pipeline(c, e->key);
+    pthread_mutex_lock(&c->pj_lock);
+    e->built = p;
+    e->state = PJ_DONE;                 /* even if it failed */
+    if (e->warm && --c->warm_left == 0)
+        log_msg(LOG_INFO, "VKR", "%d pipelines ready %.1f s after they were asked for", c->warm_n,
+                (vkr_now_ms() - c->warm_t0) / 1000.0);
+    pthread_cond_broadcast(&c->pj_cond);
+}
+
+/* Compiles pipelines in the background. The first worker does only the
+ * specialized ones (50-90 ms each when the driver's cache does not have
+ * them), so they never queue behind the interpreting ones (0.6 s, 2 s on
+ * some PCs); the others do both. At normal priority: below it a busy PC kept
+ * one from running for seconds (10 s for a 90 ms pipeline). */
 static void *pipe_worker(void *arg)
 {
     VkrContext *c = (VkrContext *)arg;
+    int spec_only;
     pthread_mutex_lock(&c->pj_lock);
-    for (;;) {
-        struct PipeEntry *e;
-        VkPipeline p;
-        while (!c->pj_head && !c->pj_quit)
+    spec_only = !c->pj_first;
+    c->pj_first = 1;
+    while (!c->pj_quit) {
+        struct PipeEntry *e = pipe_pop(c, 0);
+        if (!e && !spec_only)
+            e = pipe_pop(c, 1);
+        if (e)
+            pipe_build(c, e);
+        else
             pthread_cond_wait(&c->pj_cond, &c->pj_lock);
-        if (c->pj_quit)
-            break;
-        e = c->pj_head;
-        c->pj_head = e->next_job;
-        if (!c->pj_head)
-            c->pj_tail = NULL;
-        pthread_mutex_unlock(&c->pj_lock);
-        p = create_pipeline(c, e->key);
-        pthread_mutex_lock(&c->pj_lock);
-        e->built = p;
-        e->next_job = e;                /* done, even if it failed */
     }
-    c->pj_done = 1;
+    c->pj_threads--;
     pthread_cond_broadcast(&c->pj_cond);
     pthread_mutex_unlock(&c->pj_lock);
     return NULL;
 }
 
-/* The entry for a key, made (and its pipeline created or queued) on a miss. */
-static struct PipeEntry *pipe_entry(VkrContext *c, const uint32_t *key)
+/* The entry for a key, made (and its pipeline queued) on a miss. */
+static struct PipeEntry *pipe_entry(VkrContext *c, const uint32_t *key, int warm)
 {
     struct PipeEntry *e;
     uint32_t slot;
+    int q = !key[8];
     for (slot = pipe_hash(key) % VKR_PIPE_INDEX; c->pipe_index[slot]; slot = (slot + 1) % VKR_PIPE_INDEX)
         if (!memcmp(c->pipes[c->pipe_index[slot] - 1]->key, key, sizeof e->key))
             return c->pipes[c->pipe_index[slot] - 1];
@@ -1087,35 +1135,138 @@ static struct PipeEntry *pipe_entry(VkrContext *c, const uint32_t *key)
     if (!(e = (struct PipeEntry *)calloc(1, sizeof *e)))
         return NULL;
     memcpy(e->key, key, sizeof e->key);
-    if (!key[8] || c->spec_sync) {
-        e->pipe = create_pipeline(c, key);
+    if (c->spec_sync) {
+        e->pipe = e->built = create_pipeline(c, key);
+        e->state = PJ_DONE;
     } else {
-        if (!c->pj_started) {
-            pthread_t th;
-            pthread_mutex_init(&c->pj_lock, NULL);
-            pthread_cond_init(&c->pj_cond, NULL);
-            if (pthread_create(&th, NULL, pipe_worker, c) != 0) {
-                c->spec_sync = 1;
-                e->pipe = create_pipeline(c, key);
-                goto add;
-            }
-            pthread_detach(th);
-            c->pj_started = 1;
-        }
-        pthread_mutex_lock(&c->pj_lock);
-        if (c->pj_tail)
-            c->pj_tail->next_job = e;
-        else
-            c->pj_head = e;
-        c->pj_tail = e;
         e->pending = 1;
-        pthread_cond_signal(&c->pj_cond);
+        pthread_mutex_lock(&c->pj_lock);
+        if (warm) {
+            if (!c->warm_left) {
+                c->warm_n = 0;
+                c->warm_t0 = vkr_now_ms();
+            }
+            e->warm = 1;
+            c->warm_n++;
+            c->warm_left++;
+        }
+        if (c->pj_tail[q])
+            c->pj_tail[q]->next_job = e;
+        else
+            c->pj_head[q] = e;
+        c->pj_tail[q] = e;
+        pthread_cond_broadcast(&c->pj_cond);
         pthread_mutex_unlock(&c->pj_lock);
     }
-add:
     c->pipes[c->npipes] = e;
     c->pipe_index[slot] = ++c->npipes;
     return e;
+}
+
+/* An entry's pipeline if it is compiled, else VK_NULL_HANDLE. */
+static VkPipeline pipe_ready(VkrContext *c, struct PipeEntry *e)
+{
+    if (e && e->pending) {
+        pthread_mutex_lock(&c->pj_lock);
+        if (e->state == PJ_DONE) {
+            e->pipe = e->built;
+            e->pending = 0;
+        }
+        pthread_mutex_unlock(&c->pj_lock);
+    }
+    return e ? e->pipe : VK_NULL_HANDLE;
+}
+
+/* A draw with neither its own pipeline (e) nor the interpreting one (u, may
+ * be e or NULL) compiled: the first of the two to be done. Its own is
+ * compiled right here when no worker has begun it: it is the quick one. */
+static VkPipeline pipe_wait(VkrContext *c, struct PipeEntry *e, struct PipeEntry *u)
+{
+    double t0 = vkr_now_ms();
+    pthread_mutex_lock(&c->pj_lock);
+    while (!e->built && !(u && u->built)) {
+        struct PipeEntry *job = e->state != PJ_DONE ? e : u;    /* e failed: u */
+        if (!job || job->state == PJ_DONE)
+            break;
+        if (job->state == PJ_QUEUED) {
+            pipe_unqueue(c, job);
+            pipe_build(c, job);
+        } else
+            pthread_cond_wait(&c->pj_cond, &c->pj_lock);
+    }
+    pthread_mutex_unlock(&c->pj_lock);
+    t0 = vkr_now_ms() - t0;
+    if (t0 > 20.0)
+        log_msg(t0 > 250.0 ? LOG_WARN : LOG_DEBUG, "VKR", "a draw waited %.0f ms for its pipeline to compile", t0);
+    return pipe_ready(c, e) ? e->pipe : pipe_ready(c, u);
+}
+
+/* Compile the interpreting pipelines the game's draws need ahead of time.
+ * With a cold driver cache (first start of a new version or driver) each
+ * kind took 0.6-2 s on the draw that first needed it, with the game standing
+ * still: 2 s at start-up, up to 6.5 s entering a race. On the render thread;
+ * again after a live setting that changes the keys. RECOMP_VKR_PREWARM=0 off. */
+static void pipe_prewarm(VkrContext *c)
+{
+    /* blend on, src, dst, eq, write mask, topology, writes depth (tags): the
+     * game's, from the logs of every kind of event. The first six are the
+     * ones NVIDIA compiles separately; the rest then come out of its cache. */
+    static const uint16_t k[][7] = {
+        {1, 0x302, 0x303, 0x8006, 7, VKR_TOPO_TRIANGLES, 1}, {1, 1, 0, 0x8006, 7, VKR_TOPO_TRIANGLES, 0},
+        {1, 0x302, 1, 0x8006, 7, VKR_TOPO_TRIANGLES, 0},     {1, 0x302, 1, 0x8006, 8, VKR_TOPO_TRIANGLES, 0},
+        {1, 0, 1, 0x8006, 0, VKR_TOPO_TRIANGLES, 0},         {0, 0, 0, 0, 7, VKR_TOPO_TRIANGLES, 1},
+        {1, 0x302, 0x303, 0x8006, 7, VKR_TOPO_TRIANGLES, 0}, {1, 1, 0, 0x8006, 7, VKR_TOPO_TRIANGLES, 1},
+        {1, 0, 0x301, 0x8006, 7, VKR_TOPO_TRIANGLES, 1},     {1, 0, 1, 0x8006, 7, VKR_TOPO_TRIANGLES, 1},
+        {1, 0, 1, 0x8006, 0, VKR_TOPO_TRIANGLES, 1},         {1, 1, 0x8001, 0x8006, 7, VKR_TOPO_TRIANGLES, 0},
+        {1, 0x302, 0x303, 0x8006, 7, VKR_TOPO_POINTS, 0}, {1, 0x302, 1, 0x8006, 7, VKR_TOPO_POINTS, 0},
+        {1, 0x302, 0x303, 0x8006, 7, VKR_TOPO_LINES, 0}, {1, 1, 0, 0x8006, 7, VKR_TOPO_LINES, 1},
+    };
+    const char *off = getenv("RECOMP_VKR_PREWARM");
+    uint32_t i;
+    if (c->spec_sync || (off && *off == '0'))
+        return;
+    for (i = 0; i < sizeof k / sizeof k[0]; i++) {
+        uint32_t key[8 + VKR_SPEC_WORDS] = {k[i][0], k[i][1], k[i][2], k[i][3], k[i][4], 1, k[i][5]};
+        key[7] = (uint32_t)c->samples << 8 | (c->tags ? 16u | (k[i][6] ? 32u : 0u) : 0u);
+        pipe_entry(c, key, 1);
+    }
+}
+
+/* The workers, and their first jobs: one thread for the specialized
+ * pipelines, one to four more by the size of the processor. */
+static void pipe_start(VkrContext *c)
+{
+    int i, n;
+    pthread_mutex_init(&c->pj_lock, NULL);
+    pthread_cond_init(&c->pj_cond, NULL);
+    if (c->spec_sync)
+        return;
+#ifdef _WIN32
+    {
+        SYSTEM_INFO si;
+        GetSystemInfo(&si);
+        n = (int)si.dwNumberOfProcessors;
+    }
+#else
+    n = (int)sysconf(_SC_NPROCESSORS_ONLN);
+#endif
+    n = n < 8 ? 1 : n > 16 ? 4 : n / 4;
+    for (i = 0; i < 1 + n; i++) {
+        pthread_t th;
+        pthread_mutex_lock(&c->pj_lock);
+        c->pj_threads++;
+        pthread_mutex_unlock(&c->pj_lock);
+        if (pthread_create(&th, NULL, pipe_worker, c) != 0) {
+            pthread_mutex_lock(&c->pj_lock);
+            c->pj_threads--;
+            pthread_mutex_unlock(&c->pj_lock);
+            break;
+        }
+        pthread_detach(th);
+    }
+    if (i < 2)
+        c->spec_sync = 1;               /* every pipeline on the spot */
+    pipe_prewarm(c);
 }
 
 /* Pipeline for one blend/write-mask/combiner combination (depth state is
@@ -1124,7 +1275,7 @@ add:
 static VkPipeline get_pipeline(VkrContext *c, const VkrDrawState *st, int gpu_vsh)
 {
     uint32_t key[8 + VKR_SPEC_WORDS];
-    struct PipeEntry *e;
+    struct PipeEntry *e, *u;
     VkPipeline p;
 
     key[0] = (uint32_t)st->blend_enable; key[1] = st->blend_src; key[2] = st->blend_dst;
@@ -1141,21 +1292,15 @@ static VkPipeline get_pipeline(VkrContext *c, const VkrDrawState *st, int gpu_vs
             key[7] |= 32u;
     }
     spec_words(c, st, key + 8);
-    if (!(e = pipe_entry(c, key)))
+    if (!(e = pipe_entry(c, key, 0)))
         return VK_NULL_HANDLE;
-    if (e->pending) {
-        pthread_mutex_lock(&c->pj_lock);
-        if (e->next_job == e) {
-            e->pipe = e->built;
-            e->pending = 0;
-        }
-        pthread_mutex_unlock(&c->pj_lock);
-    }
-    if ((p = e->pipe) || !key[8])
+    if ((p = pipe_ready(c, e)))
         return p;
     memset(key + 8, 0, VKR_SPEC_WORDS * sizeof key[0]);
-    e = pipe_entry(c, key);
-    return e ? e->pipe : VK_NULL_HANDLE;
+    u = pipe_entry(c, key, 0);
+    if ((p = pipe_ready(c, u)))
+        return p;
+    return pipe_wait(c, e, u);
 }
 
 static VkSampler get_sampler(VkrContext *c, uint32_t au, uint32_t av, int linear)
@@ -1518,6 +1663,7 @@ VkrContext *vkr_create(void)
         if (c->scene)
             fprintf(stderr, "[VKR] rider tags %s\n", c->tags ? "on" : c->dual_src ? "off" : "off (no dualSrcBlend)");
     }
+    pipe_start(c);
     return c;
 fail:
     fprintf(stderr, "[VKR] init failed\n");
@@ -1666,17 +1812,15 @@ void vkr_destroy(VkrContext *c)
     free_target(c);
     vkDeviceWaitIdle(c->dev);
     tex_free_all(c);
-    if (c->pj_started) {
-        pthread_mutex_lock(&c->pj_lock);
-        c->pj_quit = 1;
-        pthread_cond_broadcast(&c->pj_cond);
-        while (!c->pj_done)
-            pthread_cond_wait(&c->pj_cond, &c->pj_lock);
-        pthread_mutex_unlock(&c->pj_lock);
-    }
+    pthread_mutex_lock(&c->pj_lock);
+    c->pj_quit = 1;
+    pthread_cond_broadcast(&c->pj_cond);
+    while (c->pj_threads)
+        pthread_cond_wait(&c->pj_cond, &c->pj_lock);
+    pthread_mutex_unlock(&c->pj_lock);
     for (int i = 0; i < c->npipes; i++) {
-        if (c->pipes[i]->pipe)
-            vkDestroyPipeline(c->dev, c->pipes[i]->pipe, NULL);
+        if (c->pipes[i]->built)
+            vkDestroyPipeline(c->dev, c->pipes[i]->built, NULL);
         free(c->pipes[i]);
     }
     free(c->pipes);
@@ -2944,6 +3088,7 @@ int vkr_live_msaa(VkrContext *c, int n)
         return 0;
     c->samples = want;                  /* pipelines are keyed by it */
     fprintf(stderr, "[VKR] live: MSAA %ux\n", (unsigned)want);
+    pipe_prewarm(c);
     return 1;
 }
 
@@ -2969,6 +3114,7 @@ int vkr_live_mblur(VkrContext *c, float strength)
     c->scene = (strength > 0.0f || c->ink_p[3] > 0.0f) && c->sc_pipe;
     c->tags = c->scene && c->dual_src;
     fprintf(stderr, "[VKR] live: motion blur %s\n", strength > 0.0f ? "on" : "off");
+    pipe_prewarm(c);
     return c->scene != was;             /* its image comes with the target */
 }
 
@@ -3579,6 +3725,10 @@ static int flip_submit(VkrContext *c)
         }
         if (r == VK_SUCCESS)
             c->sh_timeouts = 0;
+        if (r == VK_TIMEOUT) {          /* not an error: closing the window does it every time */
+            log_msg(LOG_DEBUG, "VKR", "a frame dropped: the window did not give its texture back in 100 ms");
+            return -1;
+        }
         CK_FRAME(r, return -1);
     }
     if (c->cap_state == 1) {
