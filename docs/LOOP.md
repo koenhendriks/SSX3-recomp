@@ -12,7 +12,7 @@ States: todo / working / review / merged / released / blocked / not a bug.
 | Issue | What | State | Notes |
 |---|---|---|---|
 | #47 | World and riders squeezed since v0.2.8 | merged | the console's widescreen flag made the game widen its camera on top of ours (v0.2.9-v1.1.0, every wide shape). Checked: camera vs picture aspect in 25 window/setting combinations, Select Character before/after. Not checked: split screen, real fullscreen |
-| #48 | Option: menus stretched to the full width | working | branch fix/48-menus; shares the pillarbox code with #47 |
+| #48 | Option: menus stretched to the full width | review | `RECOMP_MENU_STRETCH`, off by default, live in F1; done on fix/48-menus, being brought up to date with #47 and PR #52 |
 | #51 | HUD jumping (points counter, "late spin", Super Uber bar) | working | branch fix/51-hud |
 | PR #52 | merc1er: high FPS re-runs the captured frame instead of redrawing it | merged | sound; 6 fixes on top, among them a crash that was already in v1.1.0 (HD textures off above 60 FPS). At 240: 60.1 game frames and 240.1 images a second (before: 59.3 / 228.7). Not tested: AMD/Intel, older drivers |
 
@@ -32,6 +32,11 @@ Not triaged yet.
 | #39 | Options do not load at start | todo | |
 | #44 | Build fails at GetModuleFileNameA | todo | |
 | #46 | Steam Deck | todo | |
+
+## Found on the way, not started
+
+- Split screen in widescreen shows a differently tinted 4:3 band in the middle (seen while
+  testing #48, there without it too).
 
 ## Needs a real Linux machine
 
