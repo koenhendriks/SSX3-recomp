@@ -339,3 +339,30 @@ matched: depth reprojection with the fitted camera (scene pass).
   without: the arrows of the image between sit between its neighbours'.
   Speed unchanged (two alternating runs each: 214/226 before, 227/224
   after).
+- 2026-12-26: the pairing on its own in src/vk/hf_pair.c (hf_pair_draws;
+  no renderer, tests/hf_pair_test.c in ctest), and three faults from the
+  review of the two changes above:
+  (1) the nearly-equal pass ranked a pair by hf_mesh_diff alone, which
+  leaves out the inputs that are the same on every vertex -- the instance's
+  transform. Two instances of one mesh, both relit (so neither is "the same
+  mesh" as before) and drawn in the other order, tied or ranked by their
+  lighting, and each was blended half-way to the other's place (100 and 110
+  both at 105; within the jump guard). A pair is now ranked by its
+  position inputs, then by how close the per-draw inputs are, then by the
+  other inputs, and only then by draw order;
+  (2) a draw weighs the first 256 (32 nearly-equal) candidates of its key,
+  and every draw of a key started on the same ones: with more draws of a
+  key than that, the later previous draws were out of reach of all of them
+  (33 relit pieces: the 33rd never paired). A draw still without a partner
+  now goes on from where it stopped, round after round; the rounds after
+  the first share 32768 (4096) comparisons a frame, so draws that pair
+  with nothing (particles) cannot take the frame's time;
+  (3) hf_refs returned before clearing s_hf_ref when it could not grow it
+  (or had no s_hf_match), and the replay read the previous frame's arena
+  offsets, or past the table: s_hf_ref_n says how many entries are this
+  frame's, set by hf_refs every frame and 0 when a frame ends.
+  Checked in game from the lodge spawn (free ride, AI pilot, ~1,200 draws
+  a frame, 1234p MSAA 8x) at 240 and 120, and through the camera cuts on
+  entering the lodge (not blended, as before): no errors; pairs, unpaired
+  draws and speed as before (240: 51-59 game frames a second on the way
+  down to the lodge, 48-58 before; 120: 60).
