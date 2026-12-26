@@ -1537,6 +1537,18 @@ static void tex_free_all(VkrContext *c)
     c->hidx = NULL; c->hcap = 0;
 }
 
+/* Drop the cache when it grew too large or on request (vkr_tex_purge), once
+ * nothing is in flight. Between frames only: a frame's images draw with its
+ * textures again. */
+static void tex_purge_due(VkrContext *c)
+{
+    if (c->tex_bytes <= (768ull << 20) && !c->purge_req)
+        return;
+    c->purge_req = 0;
+    vkDeviceWaitIdle(c->dev);
+    tex_free_all(c);
+}
+
 static uint32_t tex_slot(uint64_t key, uint32_t cap)
 {
     key ^= key >> 33; key *= 0xff51afd7ed558ccdull; key ^= key >> 33;
@@ -3490,12 +3502,8 @@ static int flip_submit(VkrContext *c)
     c->upload_serial++;
     if (++c->flip_serial % 120 == 0)     /* every ~2 s: textures unused for 5 s */
         tex_evict_old(c, 300);
-    if (c->tex_bytes > (768ull << 20) || c->purge_req) {  /* drop the cache once nothing is in flight */
-        c->purge_req = 0;
-        vkDeviceWaitIdle(c->dev);
-        tex_free_all(c);
-        cap_drop(c);                     /* the captured frame's draws name them */
-    }
+    if (!c->hf_replay)                   /* else after the frame's images: vkr_hf_capture */
+        tex_purge_due(c);
     return slot;
 }
 
@@ -3612,6 +3620,8 @@ void vkr_hf_capture(VkrContext *c, int on)
     void *map;
     int i;
     c->cap_state = 0;
+    if (c->hf_replay)
+        tex_purge_due(c);
     c->cap_n = 0; c->cap_ndraw = 0; c->cap_last = -1; c->cap_tab = 0;
     if (!on || c->cap_off || c->recording || c->in_pass || c->buf_used)
         return;
