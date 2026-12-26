@@ -26,11 +26,39 @@ layout(push_constant) uniform PC {
     float keep_edges;   /* 1: a full-width pass -- its vertices on the screen edges stay there */
     /* High frame rates (docs/HIGH-FPS.md): an image between two game
      * frames blends this draw's inputs and constants with its counterpart
-     * in the previous frame, uploaded at these bases; hf_t = 0: off. */
+     * in the previous frame, uploaded at these bases; hf_t = 0: off.
+     * hf_t < 0: a draw of a captured frame (vkr.c, vkr_hf_capture), run
+     * again for every image -- t and the table of previous data are read
+     * from the header at vec4 prev_const_base (x: t, 0 = the frame itself;
+     * y: the table's vec4 index), and this draw's bases from the table's
+     * row prev_in_base (x: inputs, 0 = none; y: constants). */
     layout(offset = 84) uint prev_in_base;
     layout(offset = 88) uint prev_const_base;
     layout(offset = 92) float hf_t;
 } pc;
+
+float hf_t;             /* the blend of this draw: 0 none */
+uint hf_in, hf_const;   /* vec4 indices of its previous inputs and constants */
+
+void hf_setup()
+{
+    hf_t = pc.hf_t;
+    hf_in = pc.prev_in_base;
+    hf_const = pc.prev_const_base;
+    if (pc.hf_t < 0.0) {
+        uvec4 h = u[pc.prev_const_base];
+        float t = uintBitsToFloat(h.x);
+        hf_t = 0.0;
+        if (t > 0.0) {
+            uvec4 row = u[h.y + pc.prev_in_base];
+            if (row.x != 0u) {
+                hf_t = t;
+                hf_in = row.x;
+                hf_const = row.y;
+            }
+        }
+    }
+}
 
 layout(location = 0) out vec4 v_d0;
 layout(location = 1) out vec4 v_d1;
@@ -73,15 +101,15 @@ vec4 src(uint w, uint vbase)
     else if (mux == 2u) {
         uint a = (w >> 6) & 15u;
         s = f[vbase + a];
-        if (pc.hf_t > 0.0)
-            s = mix(f[pc.prev_in_base + uint(gl_VertexIndex) * pc.nin + a], s, pc.hf_t);
+        if (hf_t > 0.0)
+            s = mix(f[hf_in + uint(gl_VertexIndex) * pc.nin + a], s, hf_t);
     } else {
         int ci = int((w >> 20) & 255u) + (((w >> 11) & 1u) != 0u ? a0 : 0);
         if (ci < 0 || ci >= 192)
             ci = 0;
         s = f[pc.const_base + uint(ci)];
-        if (pc.hf_t > 0.0)
-            s = mix(f[pc.prev_const_base + uint(ci)], s, pc.hf_t);
+        if (hf_t > 0.0)
+            s = mix(f[hf_const + uint(ci)], s, hf_t);
     }
     s = vec4(s[(w >> 12) & 3u], s[(w >> 14) & 3u], s[(w >> 16) & 3u], s[(w >> 18) & 3u]);
     return ((w >> 10) & 1u) != 0u ? -s : s;
@@ -154,6 +182,7 @@ vec4 ilu(uint op, vec4 c)
 void main()
 {
     uint vbase = pc.in_base + uint(gl_VertexIndex) * pc.nin;
+    hf_setup();
     for (int i = 0; i < 13; i++) {
         R[i] = vec4(0.0);
         O[i] = vec4(0.0);

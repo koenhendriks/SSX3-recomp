@@ -1,0 +1,50 @@
+# Work loop (issues and player reports after v1.1.0)
+
+Started 2026-12-26. Order: Prio 1 completely, then Prio 2, then Prio 3. Each
+item is worked on by one subagent in its own workspace, then reviewed, merged
+and tested together before a release. Player reports are private: only their
+number and the finding are written here, never logs, names or paths.
+
+States: todo / working / review / merged / released / blocked / not a bug.
+
+## Prio 1: assigned issues (then a release)
+
+| Issue | What | State | Notes |
+|---|---|---|---|
+| #47 | World and riders squeezed since v0.2.8 | merged | the console's widescreen flag made the game widen its camera on top of ours (v0.2.9-v1.1.0, every wide shape). Checked: camera vs picture aspect in 25 window/setting combinations, Select Character before/after. Not checked: split screen, real fullscreen |
+| #48 | Option: menus stretched to the full width | working | branch fix/48-menus; shares the pillarbox code with #47 |
+| #51 | HUD jumping (points counter, "late spin", Super Uber bar) | working | branch fix/51-hud |
+| PR #52 | merc1er: high FPS re-runs the captured frame instead of redrawing it | merged | sound; 6 fixes on top, among them a crash that was already in v1.1.0 (HD textures off above 60 FPS). At 240: 60.1 game frames and 240.1 images a second (before: 59.3 / 228.7). Not tested: AMD/Intel, older drivers |
+
+## Prio 2: player reports since v1.0.0 (then a release)
+
+Not triaged yet.
+
+## Prio 3: the other open issues
+
+| Issue | What | State | Notes |
+|---|---|---|---|
+| #12 | Linux does not build | todo | |
+| #32 | Crash at launch | todo | |
+| #34 | Move the AppData folder into the launcher's folder | todo | |
+| #37 | Linux AppImage | todo | |
+| #38 | Offer to join forces | todo | not a bug; for the owner |
+| #39 | Options do not load at start | todo | |
+| #44 | Build fails at GetModuleFileNameA | todo | |
+| #46 | Steam Deck | todo | |
+
+## Needs a real Linux machine
+
+Nothing yet.
+
+## Log
+
+- 2026-12-26: loop started; three workspaces made; Prio 1 handed to three agents.
+- 2026-12-26: the owner added open PR #52 to Prio 1; fourth agent.
+- 2026-12-26: frame rates are only measured on a quiet PC (owner's rule): agents run one
+  game window each, and measurements go through a lock that waits for all other runs and
+  builds and holds new ones back. Numbers taken before that are discarded.
+- 2026-12-26: #47 fixed and merged locally.
+- 2026-12-26: PR #52 reviewed, fixed and merged locally. Left alone: five older Vulkan
+  validation messages (missing TRANSFER_SRC on the upload buffers, overlapping push-constant
+  ranges, ...), the same with and without the PR.
