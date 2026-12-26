@@ -41,3 +41,6 @@ Nothing yet.
 
 - 2026-12-26: loop started; three workspaces made; Prio 1 handed to three agents.
 - 2026-12-26: the owner added open PR #52 to Prio 1; fourth agent.
+- 2026-12-26: frame rates are only measured on a quiet PC (owner's rule): agents run one
+  game window each, and measurements go through a lock that waits for all other runs and
+  builds and holds new ones back. Numbers taken before that are discarded.
