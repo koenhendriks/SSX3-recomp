@@ -1029,7 +1029,8 @@ All env defaults are set in `src/main.c` only when unset, so a run can override 
   (pipe_worker) while draws use the interpreting pipeline; Mesa's disk cache
   has it after the first time. Race: GPU 12 -> 2.2 ms/frame, steady 60 FPS.
   RECOMP_VKR_SPEC=0 = interpreter only, RECOMP_VKR_SPEC_SYNC=1 = compile
-  on the spot. RECOMP_VKR_GPUPROF_FRAME=1: frame start/end timestamps only
+  on the spot. (Compiling the interpreting ones froze the game with a cold driver cache:
+  see FREEZES ON THE FIRST START.) RECOMP_VKR_GPUPROF_FRAME=1: frame start/end timestamps only
   (per-draw timestamps split the render pass on a tiler and inflate the
   numbers); the 120-frame line also prints render passes per frame (~3).
   Linux snapshots (RECOMP_SNAP_TRIGGER) now write the full-resolution frame
@@ -1379,6 +1380,22 @@ All env defaults are set in `src/main.c` only when unset, so a run can override 
   the guest CPU 661 ms once, in diag mode). Fix plan: the DPC's spin and
   the ack threads' wake-ups (priority + no Sleep(1) polling); then
   re-measure; textures if they still show.
+- FREEZES ON THE FIRST START (fixed 2026-12-27, report #169066: 2 s at
+  start-up, 6.5 s entering a race, 2.1 s at the briefing, [BLOCK-STUCK] with
+  "swm pending 0"): the GPU executor compiled pipelines. A specialized one
+  goes to a worker, but the interpreting one that stands in for it was
+  compiled on the executor, 0.6 s each here and ~2 s there, for five kinds of
+  blend state (NVIDIA; the other blend states then take 0 ms): one at
+  start-up, three on a race's first frame, one more before the briefing. Only
+  with a cold driver cache, so once per new build or driver, which is why it
+  looked random (old logs here have it too, always right after a build). Now
+  the workers (vkr.c pipe_worker) compile both kinds, vkr_create queues the
+  interpreting ones the game needs (pipe_prewarm, done in ~1.5 s), and a draw
+  that has neither yet compiles its specialized one itself (50-90 ms). A wait
+  over 250 ms logs "[VKR] a draw waited N ms for its pipeline to compile".
+  Test it cold: `python3 tools/cold_shaders.py <exe> <copy.exe>` changes the
+  shaders' id words, so the driver has never seen them; run the copy once
+  (live.ps1 -Exe). RECOMP_VKR_PREWARM=0 = nothing ahead of time.
 - Untranslated instructions reached (no-ops): `wbinvd`, `out`/`in`, `ldmxcsr`.
 - Upstream candidates: the toolkit fixes in `patches/`; `tools.split`
   ignoring applied names (docs/DECOMP.md says otherwise); template
