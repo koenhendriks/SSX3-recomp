@@ -594,6 +594,22 @@ void sub_0024EA13(void)
         memcpy(&bits, &aspect, 4);
         ST32(g_esp + 12, bits);
     }
+    {
+        /* RECOMP_PROJ_TRACE=1, too: the aspect the camera is given. Right is
+         * the shape the picture gets: the frame's in game, 4:3 elsewhere. */
+        static int on = -1;
+        static uint32_t last;
+        uint32_t bits = MEM32(g_esp + 12);
+        if (on < 0)
+            on = getenv("RECOMP_PROJ_TRACE") != NULL;
+        if (on && bits != last) {
+            float aspect;
+            last = bits;
+            memcpy(&aspect, &bits, 4);
+            fprintf(stderr, "[PROJ] camera aspect %.4f, picture %.4f\n", aspect,
+                    ssx3_WidescreenNow() ? ssx3_Aspect() : 4.0f / 3.0f);
+        }
+    }
     sub_0024EA13_gen();
 }
 

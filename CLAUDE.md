@@ -854,8 +854,9 @@ All env defaults are set in `src/main.c` only when unset, so a run can override 
   scales scissor/clears/point size/line width, and at a flip reads back the
   full image (published to the window via xbox_FramebufferPublishImage) plus
   a linear-blit 640x480 copy for guest memory. Software-drawn surfaces
-  (shadow maps, offscreen) stay native. SSX 3 is 4:3 only (no widescreen
-  option; the 4/3 float at 0x284E80 is not the camera aspect).
+  (shadow maps, offscreen) stay native. SSX 3 has no widescreen
+  option of its own in the menus (it follows the console's flag, see WIDESCREEN;
+  the 4/3 float at 0x284E80 is not the camera aspect).
 - WIDESCREEN (2026-10-16, branch `widescreen`): RECOMP_WIDESCREEN=auto (main.c
   default there; live.ps1 sets 0) -- main.c turns it into RECOMP_ASPECT
   (auto = primary monitor, e.g. 32:9 on 5120x1440; 1 = 16:9; W:H) and
@@ -873,7 +874,14 @@ All env defaults are set in `src/main.c` only when unset, so a run can override 
   (xbox_FramebufferClientSize), vkr_backend.c follow_window checks it at
   flips and, once a new shape has held for 250 ms, sets ssx3_SetAspect +
   vkr_set_aspect and rebuilds the target between frames ([VKR] window WxH:
-  frame aspect A). Narrower than 4:3 stays 4:3. Probe:
+  frame aspect A). Narrower than 4:3 stays 4:3. The console's own widescreen
+  flag (toolkit RECOMP_VIDEO_WIDESCREEN) must stay off: the game does have a
+  16:9 mode (flag read by sub_001FEBD0, 2 = widescreen; sub_001E7270 sets the
+  view's +0x16CC to 0.75 for it and sub_001EAB40 divides the aspect by that:
+  16:9 into the same 640x480, for a TV that stretches), which on top of ours
+  made everything 3D 3/4 as wide, v0.2.9 - v1.1.0 (issue #47).
+  RECOMP_PROJ_TRACE=1 logs the
+  camera's aspect next to the picture's: they must be equal. Probe:
   work\probe\resize.ps1. Finding it: RECOMP_DUMP_CONSTS=1
   (each program's constants), RECOMP_VSH_DUMP=N (disassemble N programs).
 - DEBUG QUICK START MENU (2026-10-16): RECOMP_DEBUG_MENU=1 -- the retail
@@ -1229,7 +1237,14 @@ All env defaults are set in `src/main.c` only when unset, so a run can override 
   refresh grid xbox_VblankDisplayGrid for 144/165; unlimited = as many as
   the measured replay cost fits in 8 ms); the game frame is published after
   its tick's images (one frame of latency). Off at 480p (no shared
-  textures). CPU-bound: ~2.7 ms per replay on the 3900X (240 -> ~220).
+  textures). The images are not drawn again draw by draw: the renderer
+  keeps the frame's passes as secondary command buffers and runs them per
+  image (vkr_hf_capture / vkr_hf_replay, hf_reuse; t and each draw's
+  previous data are read by xbox_vsh.vert from a header and a table in
+  the capture's buffer). hf_replay is the fallback when a frame was not
+  kept (flushed uploads, readback, GPUPROF, RECOMP_HF_REUSE=0): ~2.5 ms
+  an image near the lodge, which cost 240 its 60 game frames there
+  (docs/HIGH-FPS.md, 2026-12-26).
   Test: tools\hifps_test.ps1 -Target N [-Seconds S | -Full] [-Env @{}]
   (Snow Jam on the AI pilot; game updates/s must stay 60, presented/s,
   audio samples/s + underruns); RECOMP_HF_CHECK=1 + RECOMP_HF_DUMP=<f>[,f..]
