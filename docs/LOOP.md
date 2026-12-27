@@ -38,14 +38,14 @@ Four reports, all for v1.0.0.
 
 | Issue | What | State | Notes |
 |---|---|---|---|
-| #12 | Linux does not build | merged | confirmed: nothing had been compiled there since many changes, and 5 of 6 starts then crashed (guest memory not fully reserved). Builds and passes its tests in clean Debian, Arch, Fedora and Ubuntu 24.04 containers; scripts/linux-deps.sh names everything missing before compiling. Also fixed: invisible F1 menu, a use after free when resizing, crash reports |
+| #12 | Linux does not build | released | confirmed: nothing had been compiled there since many changes, and 5 of 6 starts then crashed (guest memory not fully reserved). Builds and passes its tests in clean Debian, Arch, Fedora and Ubuntu 24.04 containers; scripts/linux-deps.sh names everything missing before compiling. Also fixed: invisible F1 menu, a use after free when resizing, crash reports |
 | #32 | Crash at launch | fixed earlier | both logs: v0.2.7, the PAL-only program, started on the NTSC-U disc; that disc has its own program since v1.0.0. The third report (missing Vulkan function) was fixed in v0.2.10, confirmed by that player |
-| #34 | Keep everything in the launcher's folder | merged | opt-in: a folder named `portable` beside the program holds saves, emulated disk and logs; the first start copies the saves over, once. Not the default: a player who unzips each version into a new folder would see older saves again. "Project Avalanche" is another project's folder (a port of SSX 2012). Not tested: the changed Open logs button, the NTSC-U program |
-| #37 | Linux AppImage | in review | one 227 MB file with launcher, both programs and the HD textures, no game files; starts on Arch, Ubuntu 22.04 and Fedora. Agent p3-appimage traces a crash without a sound device |
+| #34 | Keep everything in the launcher's folder | released | opt-in: a folder named `portable` beside the program holds saves, emulated disk and logs; the first start copies the saves over, once. Not the default: a player who unzips each version into a new folder would see older saves again. "Project Avalanche" is another project's folder (a port of SSX 2012). Not tested: the changed Open logs button, the NTSC-U program |
+| #37 | Linux AppImage | released | one 227 MB file with launcher, both programs and the HD textures; its contents are checked against the rip. Starts on Arch, Ubuntu 22.04 and Fedora. Not run on a real graphics card |
 | #38 | Offer to join forces | for the owner | a question, not a bug: only the owner can answer it |
-| #39 | Options do not load at start | merged | confirmed. The game's own routine for it was in the program but never called; the hard disk check now runs it: options, volumes and all high scores are there on the first menu, both discs. `RECOMP_LOAD_OPTIONS=0` = off. If the newest options save is damaged an older one is not tried. Not tested: options saves made on an NTSC-U disc |
-| #44 | Build fails at GetModuleFileNameA | merged | confirmed and fixed with #12; gcc 15 and clang 21 |
-| #46 | Steam Deck | in review | the AppImage with `--play` for gaming mode. The Windows build under Proton: not reproduced, Wine reaches the race loading |
+| #39 | Options do not load at start | released | confirmed. The game's own routine for it was in the program but never called; the hard disk check now runs it: options, volumes and all high scores are there on the first menu, both discs. `RECOMP_LOAD_OPTIONS=0` = off. If the newest options save is damaged an older one is not tried. Not tested: options saves made on an NTSC-U disc |
+| #44 | Build fails at GetModuleFileNameA | released | confirmed and fixed with #12; gcc 15 and clang 21 |
+| #46 | Steam Deck | in progress | the AppImage with `--play` is released, not tested on a Deck. The Windows build under Wine: a crash without a sound device is fixed; 1 to 2 of 12 starts hang at "starting up", agent p3-appimage looks for the cause |
 
 ## Needs a real Linux machine
 
@@ -107,3 +107,6 @@ Frame rates above 60 and 5.1 sound do not exist on Linux: they use Direct3D and 
 - 2026-12-27: #12 and #44 merged locally, toolkit patch updated. The guest stack now stays in
   Windows crash logs too.
 - 2026-12-27: #39 merged locally.
+- 2026-12-27: #34, #37, #39, #44 and #12 tested together on both discs and released as v1.4.0,
+  for the first time with a Linux file. A crash inside the crash report no longer repeats.
+  Still open: #46 (the hang under Wine) and #38 (for the owner).

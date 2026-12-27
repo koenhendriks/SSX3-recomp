@@ -17,7 +17,7 @@ or 32:9), with HD textures, anti-aliasing and a longer view.
 | Platform | Status |
 |---|---|
 | **Windows** (x86-64) | Fully supported: the release download, the launcher, everything below. |
-| **Linux** (x86-64) | Boots to a race at 60 FPS on the Vulkan renderer, with its own launcher. Build it yourself (see [Build](#build)). |
+| **Linux** (x86-64, Steam Deck) | A download too: one [AppImage](#quick-start-linux-and-steam-deck) with its own launcher, or [build it yourself](#build). 60 FPS at most. New: tell us how it runs. |
 | **Linux on Apple Silicon Macs** (arm64, [Asahi Linux](https://asahilinux.org)) | Boots through the intro to the menus. Gameplay not checked yet. |
 | **macOS** (Apple silicon, native) | Boots, menus, launcher and races at 60 FPS (Vulkan on MoltenVK). Build it yourself (`macos/`, from a Mac with Docker); see [docs/MACOS.md](docs/MACOS.md). |
 
@@ -44,6 +44,20 @@ audio, debug options, logs; [picture](docs/screenshots/55-launcher-advanced.png)
 Playing from there asks first: with other settings than the defaults things
 can be unstable, flicker or crash. **Hide advanced** goes back to the
 defaults and keeps your advanced choices for next time.
+
+## Quick start (Linux and Steam Deck)
+
+1. Download **SSX3-recomp-x86_64.AppImage** from the [latest release](https://github.com/koenhendriks/SSX3-recomp/releases/latest)
+   and make it executable (Properties, Permissions; or `chmod +x`).
+2. Start it, choose your disc image (`.iso`) or the folder with your
+   `default.xbe` and `data/`, and press **Play**. An `.iso`, or a folder named
+   `game`, beside the AppImage is found by itself.
+3. Steam and Steam Deck: add the AppImage as a non-Steam game with the launch
+   option `--play`; it then starts the game at once, for a controller only.
+
+Settings, saves and logs are in `~/.local/share/ssx3-recomp`. The
+[Linux readme](docs/PLAYER-README-LINUX.txt) has the details. It is tested on
+Arch, Fedora and Ubuntu with software graphics so far, not yet on a Steam Deck.
 
 ### With RecompLauncher
 
