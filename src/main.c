@@ -800,7 +800,7 @@ static void segv_handler(int sig, siginfo_t *si, void *uc_)
     ucontext_t *uc = (ucontext_t *)uc_;
     void *bt[32];
     uintptr_t fault = (uintptr_t)si->si_addr;
-    int n;
+    int n, i;
     uintptr_t pc = (uintptr_t)UC_PC(uc);
 #if defined(__APPLE__)
     /* Darwin reports an access to a protected page as SIGBUS. */
@@ -831,7 +831,11 @@ static void segv_handler(int sig, siginfo_t *si, void *uc_)
     print_guest_stack();
     journal_crash_context();
     n = backtrace(bt, 32);
-    backtrace_symbols_fd(bt, n, 2);
+    for (i = 0; i < n; i++) {           /* indented: part of the report (log.c grade) */
+        if (write(2, "    ", 4) != 4)
+            break;
+        backtrace_symbols_fd(&bt[i], 1, 2);
+    }
     session_end();
     _exit(128 + sig);
 }
