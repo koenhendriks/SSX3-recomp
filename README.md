@@ -169,9 +169,9 @@ follow your monitor.
 
 On Linux, start **`build-linux/launcher`**. It always shows all settings
 (no simple window or warning yet), has the same ones and the same
-`launcher.ini`, except Fullscreen, the FPS counter, 5.1 audio, motion blur,
-the modern camera and the update check. `tools/play.sh` starts the game
-directly with the defaults.
+`launcher.ini`, except the frame rate, 5.1 audio and the update check.
+Resolution, anti-aliasing and draw distance on "Auto" are lowered on a slow PC.
+`tools/play.sh` starts the game directly with the defaults.
 
 The launcher's choices are these environment variables (each can also be
 passed as an argument, `ssx3_recomp.exe RECOMP_MSAA=8`). Resolution,
@@ -207,7 +207,7 @@ why, the F1 menu shows it, and a setting you choose is never changed.
 | `RECOMP_HDTEX` | `hd-textures` | the HD texture pack (Bl4ckH4nd's, see below) and its `ssx3_map.txt`; `0` = off |
 | `RECOMP_HDTEX_PRELOAD` | `1` | the HD pack is read into memory in the background at start (~170 MB), so a texture seen for the first time does not wait for the disk; `0` = read each file at first use |
 | `RECOMP_FPS30` | `0` | `1` = keep the game's own 30 FPS stretches (split screen, Metro-City's tunnel); by default they render at 60 |
-| `RECOMP_FPS_OVERLAY` | `0` | `1` = start with the FPS counter on (F3 toggles it): game FPS, frames shown, slowest frame; Windows |
+| `RECOMP_FPS_OVERLAY` | `0` | `1` = start with the FPS counter on (F3 toggles it): game FPS, frames shown, slowest frame |
 | `RECOMP_FPS` | `60` | frame rate: `120`, `144`, `165`, `240`, `0` = unlimited -- images rendered between the game's 60 frames (the game's speed is unchanged; one frame of extra latency; needs a resolution above 480; turns motion blur off); see docs/HIGH-FPS.md. Windows |
 | `RECOMP_MBLUR` | off | motion blur strength (the launcher uses `0.5`): camera blur and speed streaks, riders kept sharp |
 | `RECOMP_CAM` | `0` | `1` = the modern race camera (smoother follow, look-ahead, wider view with speed, landing shake) |
@@ -250,13 +250,12 @@ closes it; opening it during a race pauses the game. Shadow quality, frame
 rate and audio output are listed too but take effect from the next start. **Save as
 launcher defaults** writes the choices to `launcher.ini`, so the launcher
 starts with them next time (opening with its advanced settings when they are
-not the defaults). Windows only for now.
+not the defaults). On Linux it has no frame rate and audio output lines.
 
 <img src="docs/screenshots/54-settings-menu-16x9.jpg" width="760" alt="The in-game settings menu over a paused race, Frame rate 144 selected">
 
 F4-F6 change the setting until the game is closed, show it on screen and
-write it to the log. F12 and F4-F8 also work on Linux (without the
-on-screen message); F3 and F11 are Windows only.
+write it to the log. All these keys work on Linux too.
 
 **Boost cheat and autopilot (for testing whole courses).** F7 turns on the
 game's own boost cheat for player 1: a full meter that never drains, and
@@ -351,13 +350,12 @@ cmd.exe /c 'C:\Code\Xbox\ssx3-recomp\tools\build.bat'
 ```
 
 **Linux** (x86-64, or arm64 on Asahi). `scripts/linux-setup.sh <your rip folder or .iso>` does the
-steps below in one go and says which packages are missing. By hand: you need GCC or Clang, CMake,
-Ninja, SDL2, SDL2_ttf, fontconfig, the Vulkan headers, glslc, git and
-Python 3.9+ (Arch: `sdl2 sdl2_ttf fontconfig vulkan-headers shaderc cmake
-ninja`; Fedora: see [docs/LINUX.md](docs/LINUX.md)).
+steps below in one go. It first names everything that is missing, with the command that installs it
+(SteamOS, Arch, Debian/Ubuntu, Fedora); `scripts/linux-deps.sh` does only that check. By hand:
 
 ```bash
 git clone https://github.com/koenhendriks/SSX3-recomp.git ssx3-recomp && cd ssx3-recomp
+scripts/linux-deps.sh            # says what to install; nothing printed = all there
 # put your rip in game/ : game/default.xbe and game/data/
 scripts/setup.sh                 # toolkit (pinned + patched) in ../xboxrecomp, Python venv
 XBE=game/default.xbe scripts/regen.sh
