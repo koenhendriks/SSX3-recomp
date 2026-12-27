@@ -6,8 +6,8 @@
 the game's code reports a named event, the list turns it into an achievement. Titles and
 descriptions are our own.
 
-**Not RetroAchievements.org:** its casual mode for recomps needs an existing set for the console game
-and reads console memory by its rules; no set for the Xbox version was found to load.
+**Not RetroAchievements.org:** the same library can sign players in there too, but only for a set that
+site already has for the player's copy of the game. Not checked yet whether it has one for the Xbox version.
 
 **Who sees what.** On 2026-12-27 RecompLauncher opens its achievement channel only for test accounts,
 and only with a list its team has checked. So the game also keeps the unlocks itself and shows its
@@ -27,81 +27,81 @@ read (found in the code and the save, not seen firing) / dropped (why).
 
 | # | Achievement | How | Points | Event name | State |
 |---|---|---|---|---|---|
-| 1 | **First Tracks** (story) | Finish a race | 5 | `first_race` | todo |
-| 2 | **On the Podium** (story) | Win a medal in any event | 5 | `first_medal` | todo |
-| 3 | **Top Step** | Win a gold medal | 10 | `first_gold` | todo |
-| 4 | **Better Than Gold** | Win a platinum medal | 25 | `first_platinum` | todo |
-| 5 | **Boots Unbuckled** | Land an uber trick | 5 | `first_uber` | todo |
-| 6 | **Rail Magic** | Pull off an uber grind | 10 | `first_ubergrind` | todo |
-| 7 | **Hands Down** | Do a handplant | 5 | `first_handplant` | todo |
-| 8 | **Spell It Out** | Fill in every letter of SUPER UBER in one event | 10 | `super_uber` | todo |
+| 1 | **First Tracks** (story) | Finish a race | 5 | `first_race` | working |
+| 2 | **On the Podium** (story) | Win a medal in any event | 5 | `first_medal` | working |
+| 3 | **Top Step** | Win a gold medal | 10 | `first_gold` | working |
+| 4 | **Better Than Gold** | Win a platinum medal | 25 | `first_platinum` | working |
+| 5 | **Boots Unbuckled** | Land an uber trick | 5 | `first_uber` | working |
+| 6 | **Rail Magic** | Pull off an uber grind | 10 | `first_ubergrind` | working |
+| 7 | **Hands Down** | Do a handplant | 5 | `first_handplant` | working |
+| 8 | **Spell It Out** | Fill in every letter of SUPER UBER in one event | 10 | `super_uber` | working |
 
 ### Peak by peak
 
 | # | Achievement | How | Points | Event name | State |
 |---|---|---|---|---|---|
-| 9 | **Happiness Is Speed** (story) | Win a medal in every race event on Peak 1 | 10 | `peak1_races` | todo |
-| 10 | **Happiness Is Style** (story) | Win a medal in every freestyle event on Peak 1 | 10 | `peak1_freestyle` | todo |
-| 11 | **Going Up** (story) | Earn the pass to Peak 2 | 10 | `peak2_pass` | todo |
-| 12 | **Ruthless Pace** (story) | Win a medal in every race event on Peak 2 | 25 | `peak2_races` | todo |
-| 13 | **Ruthless Flair** (story) | Win a medal in every freestyle event on Peak 2 | 25 | `peak2_freestyle` | todo |
-| 14 | **Thin Air** (story) | Earn the pass to Peak 3 | 10 | `peak3_pass` | todo |
-| 15 | **Heir to the Throne** (story) | Win a medal in every race event on Peak 3 | 25 | `peak3_races` | todo |
-| 16 | **Court Jester** (story) | Win a medal in every freestyle event on Peak 3 | 25 | `peak3_freestyle` | todo |
-| 17 | **Peak 1 Is Yours** | Complete both the Race and the Freestyle goal of Peak 1 | 25 | `peak1_done` | todo |
-| 18 | **Peak 2 Is Yours** | Complete both the Race and the Freestyle goal of Peak 2 | 25 | `peak2_done` | todo |
-| 19 | **Peak 3 Is Yours** | Complete both the Race and the Freestyle goal of Peak 3 | 50 | `peak3_done` | todo |
-| 20 | **The Whole Mountain** (win) | Complete the Race and Freestyle goals of all three peaks | 50 | `all_peaks_done` | todo |
+| 9 | **Happiness Is Speed** (story) | Win a medal in every race event on Peak 1 | 10 | `peak1_races` | working |
+| 10 | **Happiness Is Style** (story) | Win a medal in every freestyle event on Peak 1 | 10 | `peak1_freestyle` | working |
+| 11 | **Going Up** (story) | Earn the pass to Peak 2 | 10 | `peak2_pass` | working |
+| 12 | **Ruthless Pace** (story) | Win a medal in every race event on Peak 2 | 25 | `peak2_races` | working |
+| 13 | **Ruthless Flair** (story) | Win a medal in every freestyle event on Peak 2 | 25 | `peak2_freestyle` | working |
+| 14 | **Thin Air** (story) | Earn the pass to Peak 3 | 10 | `peak3_pass` | working |
+| 15 | **Heir to the Throne** (story) | Win a medal in every race event on Peak 3 | 25 | `peak3_races` | working |
+| 16 | **Court Jester** (story) | Win a medal in every freestyle event on Peak 3 | 25 | `peak3_freestyle` | working |
+| 17 | **Peak 1 Is Yours** | Complete both the Race and the Freestyle goal of Peak 1 | 25 | `peak1_done` | working |
+| 18 | **Peak 2 Is Yours** | Complete both the Race and the Freestyle goal of Peak 2 | 25 | `peak2_done` | working |
+| 19 | **Peak 3 Is Yours** | Complete both the Race and the Freestyle goal of Peak 3 | 50 | `peak3_done` | working |
+| 20 | **The Whole Mountain** (win) | Complete the Race and Freestyle goals of all three peaks | 50 | `all_peaks_done` | working |
 
 ### Rivals and the long way down
 
 | # | Achievement | How | Points | Event name | State |
 |---|---|---|---|---|---|
-| 21 | **Settled in the Backcountry** | Beat a rival who challenged you | 10 | `first_rival` | todo |
-| 22 | **No One Left to Beat** | Win every rival challenge on all three peaks | 50 | `all_rivals` | todo |
-| 23 | **Summit to City** (win) | Win the All Peak Race | 50 | `all_peak_race` | todo |
-| 24 | **One Long Combo** (win) | Win the All Peak Jam | 50 | `all_peak_jam` | todo |
+| 21 | **Settled in the Backcountry** | Beat a rival who challenged you | 10 | `first_rival` | working |
+| 22 | **No One Left to Beat** | Win every rival challenge on all three peaks | 50 | `all_rivals` | working |
+| 23 | **Summit to City** (win) | Win the All Peak Race | 50 | `all_peak_race` | working |
+| 24 | **One Long Combo** (win) | Win the All Peak Jam | 50 | `all_peak_jam` | working |
 
 ### In one event
 
 | # | Achievement | How | Points | Event name | State |
 |---|---|---|---|---|---|
-| 25 | **On a Roll** | Do a 10x combo in an event | 5 | `combo_10` | todo |
-| 26 | **Keep It Going** | Do a 20x combo in an event | 10 | `combo_20` | todo |
-| 27 | **Crowd Pleaser** | Score 150,000 points in one event | 10 | `score_150k` | todo |
-| 28 | **Headliner** | Score 500,000 points in one event | 25 | `score_500k` | todo |
-| 29 | **Seven Figures** | Score 1,000,000 points in one event | 50 | `score_1m` | todo |
-| 30 | **Showing Off** | Land 10 uber tricks in one event | 25 | `ubers_10` | todo |
-| 31 | **Still Spelling** | Do 5 super ubers in one event | 25 | `super_ubers_5` | todo |
-| 32 | **Sparks Everywhere** | Do 5 uber grinds in one event | 25 | `ubergrinds_5` | todo |
-| 33 | **Upside Down Day** | Do 10 handplants in one event | 25 | `handplants_10` | todo |
-| 34 | **Frequent Flyer** | Stay in the air for 8 seconds | 25 | `air_8s` | todo |
-| 35 | **Commuter Rail** | Stay on a rail for 120 metres | 10 | `rail_120m` | todo |
-| 36 | **End of the Line** | Stay on a rail for 300 metres | 25 | `rail_300m` | todo |
-| 37 | **Excuse Me** | Knock down 3 riders in one race | 10 | `knockdowns_3` | todo |
-| 38 | **Snowplow** | Knock down 10 riders in one race | 25 | `knockdowns_10` | todo |
-| 39 | **Not a Scratch** | Win a race without a single wipeout | 10 | `clean_win` | todo |
+| 25 | **On a Roll** | Do a 10x combo in an event | 5 | `combo_10` | working |
+| 26 | **Keep It Going** | Do a 20x combo in an event | 10 | `combo_20` | working |
+| 27 | **Crowd Pleaser** | Score 150,000 points in one event | 10 | `score_150k` | working |
+| 28 | **Headliner** | Score 500,000 points in one event | 25 | `score_500k` | working |
+| 29 | **Seven Figures** | Score 1,000,000 points in one event | 50 | `score_1m` | working |
+| 30 | **Showing Off** | Land 10 uber tricks in one event | 25 | `ubers_10` | working |
+| 31 | **Still Spelling** | Do 5 super ubers in one event | 25 | `super_ubers_5` | working |
+| 32 | **Sparks Everywhere** | Do 5 uber grinds in one event | 25 | `ubergrinds_5` | working |
+| 33 | **Upside Down Day** | Do 10 handplants in one event | 25 | `handplants_10` | working |
+| 34 | **Frequent Flyer** | Stay in the air for 8 seconds | 25 | `air_8s` | working |
+| 35 | **Commuter Rail** | Stay on a rail for 120 metres | 10 | `rail_120m` | working |
+| 36 | **End of the Line** | Stay on a rail for 300 metres | 25 | `rail_300m` | working |
+| 37 | **Excuse Me** | Knock down 3 riders in one race | 10 | `knockdowns_3` | working |
+| 38 | **Snowplow** | Knock down 10 riders in one race | 25 | `knockdowns_10` | working |
+| 39 | **Not a Scratch** | Win a race without a single wipeout | 10 | `clean_win` | working |
 
 ### Around the mountain
 
 | # | Achievement | How | Points | Event name | State |
 |---|---|---|---|---|---|
-| 40 | **Shiny Things** | Pick up a collectible snowflake | 5 | `first_collectible` | todo |
-| 41 | **Snowflake Sweep** | Pick up every collectible on one peak | 25 | `peak_collectibles` | todo |
-| 42 | **Odd Jobs** | Complete a Big Challenge | 5 | `first_challenge` | todo |
-| 43 | **Handy Person** | Complete 25 Big Challenges | 25 | `challenges_25` | todo |
-| 44 | **Retail Therapy** | Buy something in the lodge | 5 | `first_purchase` | todo |
-| 45 | **Pay Day** | Complete the Earnings goal of any peak | 10 | `earnings_goal` | todo |
-| 46 | **Fully Tuned** | Raise every attribute of one rider to the maximum | 25 | `maxed_rider` | todo |
-| 47 | **Full Roster** | Win a medal with five different riders | 25 | `medals_5_riders` | todo |
+| 40 | **Shiny Things** | Pick up a collectible snowflake | 5 | `first_collectible` | working |
+| 41 | **Snowflake Sweep** | Pick up every collectible on one peak | 25 | `peak_collectibles` | working |
+| 42 | **Odd Jobs** | Complete a Big Challenge | 5 | `first_challenge` | working |
+| 43 | **Handy Person** | Complete 25 Big Challenges | 25 | `challenges_25` | working |
+| 44 | **Retail Therapy** | Buy something in the lodge | 5 | `first_purchase` | working |
+| 45 | **Pay Day** | Complete the Earnings goal of any peak | 10 | `earnings_goal` | working |
+| 46 | **Fully Tuned** | Raise every attribute of one rider to the maximum | 25 | `maxed_rider` | working |
+| 47 | **Full Roster** | Win a medal with five different riders | 25 | `medals_5_riders` | working |
 
 ### For the few (bonus: not needed for Mastered)
 
 | # | Achievement | How | Points | Event name | State |
 |---|---|---|---|---|---|
-| 48 | **Golden Mountain** | Win gold or better in every event on all three peaks | 50 | `all_gold` | todo |
-| 49 | **Pure Platinum** | Win platinum in every event on all three peaks | 50 | `all_platinum` | todo |
-| 50 | **Never Touch Down** | Do a 100x combo in an event | 50 | `combo_100` | todo |
+| 48 | **Golden Mountain** | Win gold or better in every event on all three peaks | 50 | `all_gold` | working |
+| 49 | **Pure Platinum** | Win platinum in every event on all three peaks | 50 | `all_platinum` | working |
+| 50 | **Never Touch Down** | Do a 100x combo in an event | 50 | `combo_100` | working |
 
 ## How it works
 
@@ -113,3 +113,5 @@ read (found in the code and the save, not seen firing) / dropped (why).
 
 - 2026-12-27: list written from the game's own goals (its four goals per peak, rivals, "bragging
   rights" feats, trophies), then checked against the Recomp Achievements docs. Loop started.
+- 2026-12-27: four agents: the core (kept unlocks, pop-up, RecompLauncher), medals and peaks, tricks
+  within an event, the mountain and the lodge.
