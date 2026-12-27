@@ -190,6 +190,7 @@ static volatile LONG s_pump_waiting, s_pump_reads;
 #include <unistd.h>
 #include <pthread.h>
 #include <fcntl.h>
+#include <sys/ioctl.h>
 static int s_pump_rd = -1, s_pump_out = -1;
 static volatile int s_pump_waiting, s_pump_reads;
 #endif
@@ -354,6 +355,12 @@ static int grade(const char *l, size_t n, int *stamped)
         if (n - i >= tl && !memcmp(l + i, k_tags[k].tag, tl))
             return k_tags[k].level;
     }
+#ifndef _WIN32
+    /* the guest stack in a crash report: part of it, not a [TAG]. (Windows
+     * drops these lines and what follows them below DEBUG.) */
+    if (i > 0 && n - i >= 5 && (!memcmp(l + i, "[esp+", 5) || !memcmp(l + i, "[esi+", 5)))
+        return s_prev_level;
+#endif
     if (i < n && l[i] == '[')
         return LOG_DEBUG;
     return i > 0 ? s_prev_level : LOG_DEBUG;
@@ -370,7 +377,9 @@ static void note_exit(const char *l, size_t n)
     if (n >= sizeof line) n = sizeof line - 1;
     memcpy(line, l, n);
     line[n] = 0;
-    if ((e = strstr(line, "[EXIT] ")) != NULL)
+    if ((e = strstr(line, "[EXIT] signal ")) != NULL)         /* main.c, not on Windows */
+        snprintf(s_exit_how, sizeof s_exit_how, "stopped from outside (%s)", e + 7);
+    else if ((e = strstr(line, "[EXIT] ")) != NULL)
         snprintf(s_exit_how, sizeof s_exit_how, "the game ended itself (%s)", e + 7);
     else if (strstr(line, "[FBWIN] window closed"))
         snprintf(s_exit_how, sizeof s_exit_how, "window closed");
@@ -637,8 +646,13 @@ void log_drain(void)
 #endif
     fflush(stderr);
     for (i = 0; i < 100; i++) {         /* <= 2 s */
-        int r = (int)s_pump_reads;
-        if (r == last && s_pump_waiting) {
+        int r = (int)s_pump_reads, unread = 0;
+#ifndef _WIN32
+        /* a busy PC: the pump may not have run at all in those 20 ms */
+        if (ioctl(s_pump_rd, FIONREAD, &unread) != 0)
+            unread = 0;
+#endif
+        if (r == last && s_pump_waiting && !unread) {
             if (s_have) {               /* the pump sits in its read: safe */
                 pump_line(s_partial, s_have);
                 s_have = 0;

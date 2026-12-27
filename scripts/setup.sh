@@ -25,7 +25,26 @@ if [ -z "$(git -C "$TK" status --porcelain --untracked-files=no)" ]; then
 elif git -C "$TK" apply --reverse --check "$HERE/patches/xboxrecomp-local.patch" 2>/dev/null; then
     echo "toolkit: local patch already applied"
 else
-    echo "toolkit has other local changes; leaving it alone" >&2
+    # An older version of the patch, from before a git pull? Take that one off
+    # and put this one on. Anything beyond it is somebody's own work and stays.
+    old=
+    for c in $(git -C "$HERE" log -40 --format=%H -- patches/xboxrecomp-local.patch 2>/dev/null); do
+        git -C "$HERE" show "$c:patches/xboxrecomp-local.patch" > "$TK/.git/old.patch" 2>/dev/null || continue
+        git -C "$TK" apply --reverse --check .git/old.patch 2>/dev/null && { old=$c; break; }
+    done
+    if [ -n "$old" ] && git -C "$TK" apply --reverse .git/old.patch \
+            && [ -n "$(git -C "$TK" status --porcelain --untracked-files=no)" ]; then
+        git -C "$TK" apply .git/old.patch
+        old=
+    fi
+    if [ -n "$old" ]; then
+        git -C "$TK" checkout -q "$XBOXRECOMP_BASE"
+        git -C "$TK" apply "$HERE/patches/xboxrecomp-local.patch"
+        echo "toolkit: local patch updated (it was the one of ${old:0:7})"
+    else
+        echo "toolkit has other local changes; leaving it alone" >&2
+    fi
+    rm -f "$TK/.git/old.patch"
 fi
 
 # Python venv with capstone. This WSL box had no pip and no ensurepip, so the

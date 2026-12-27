@@ -20,6 +20,8 @@
 #include <xinput.h>
 #else
 #include "platform/win32_compat.h"
+#include <strings.h>
+#include <unistd.h>
 #endif
 #include <stdint.h>
 #include <stdio.h>
@@ -116,6 +118,18 @@ static const struct item {
     [I_CLOSE]   = {"Close", NULL, NULL, 0, 0},
 };
 
+/* Rows that do something on this system: images between the game's frames
+ * need the Windows presenter's shared textures, 5.1 needs XAudio2. */
+static int row_works(int i)
+{
+#ifdef _WIN32
+    (void)i;
+    return 1;
+#else
+    return i != I_FRATE && i != I_AUDIO;
+#endif
+}
+
 static int s_val[I_COUNT];
 static int s_def[I_COUNT];              /* what the launcher's defaults come out as on this PC */
 static int s_inited, s_open, s_sel, s_release_wait;
@@ -134,9 +148,88 @@ static int monitor_height(void)
     int cy = GetSystemMetrics(SM_CYSCREEN);
     return cy >= 480 ? cy : 1080;
 #else
-    return 1080;
+    extern int xbox_FramebufferDisplaySize(int *w, int *h);     /* toolkit fb_present_sdl.c */
+    int cx = 0, cy = 0;
+    xbox_FramebufferDisplaySize(&cx, &cy);
+    return cy >= 480 ? cy : 1080;
 #endif
 }
+
+#ifdef _WIN32
+#define PATH_SEP '\\'
+#else
+#define PATH_SEP '/'
+
+/* The program's own path, 0 = unknown (as GetModuleFileNameA). */
+static DWORD GetModuleFileNameA(void *module, char *out, DWORD n)
+{
+    (void)module;
+#if defined(__linux__)
+    {
+        ssize_t r = readlink("/proc/self/exe", out, n - 1);
+        if (r <= 0)
+            return 0;
+        out[r] = 0;
+        return (DWORD)r;
+    }
+#elif defined(__APPLE__)
+    {
+        extern int _NSGetExecutablePath(char *buf, uint32_t *size);
+        uint32_t sz = n;
+        return _NSGetExecutablePath(out, &sz) == 0 ? (DWORD)strlen(out) : 0;
+    }
+#else
+    (void)out; (void)n;
+    return 0;
+#endif
+}
+
+/* launcher.ini as launcher_sdl.c writes it: one section, key=value. The
+ * value's place in a line that has this key, NULL otherwise. */
+static char *ini_value(char *line, const char *key)
+{
+    size_t n = strlen(key);
+    return strncasecmp(line, key, n) == 0 && line[n] == '=' ? line + n + 1 : NULL;
+}
+
+static int GetPrivateProfileIntA(const char *section, const char *key, int def, const char *path)
+{
+    char line[4096], *v;
+    FILE *f = fopen(path, "r");
+    (void)section;
+    while (f && fgets(line, sizeof line, f))
+        if ((v = ini_value(line, key)) != NULL && *v != '\n')
+            def = atoi(v);
+    if (f)
+        fclose(f);
+    return def;
+}
+
+static void WritePrivateProfileStringA(const char *section, const char *key, const char *val, const char *path)
+{
+    char line[4096], tmp[MAX_PATH + 8];
+    FILE *in = fopen(path, "r"), *out;
+    int done = 0, any = 0;
+    snprintf(tmp, sizeof tmp, "%s.new", path);
+    if ((out = fopen(tmp, "w")) != NULL) {
+        while (in && fgets(line, sizeof line, in)) {
+            any = 1;
+            if (!ini_value(line, key))
+                fputs(line, out);
+            else if (!done++)
+                fprintf(out, "%s=%s\n", key, val);
+        }
+        if (!any)
+            fprintf(out, "[%s]\n", section);
+        if (!done)
+            fprintf(out, "%s=%s\n", key, val);
+        if (fclose(out) == 0)
+            rename(tmp, path);
+    }
+    if (in)
+        fclose(in);
+}
+#endif
 
 static void ini_path(char *out, size_t n)
 {
@@ -146,7 +239,7 @@ static void ini_path(char *out, size_t n)
         snprintf(out, n, "launcher.ini");
         return;
     }
-    s = strrchr(exe, '\\');
+    s = strrchr(exe, PATH_SEP);
     if (s)
         s[1] = 0;
     snprintf(out, n, "%slauncher.ini", s ? exe : "");
@@ -250,10 +343,10 @@ static void save_defaults(void)
     int i, custom = 0;
     ini_path(ini, sizeof ini);
     for (i = 0; i < I_COUNT; i++)
-        if (k_items[i].ini && i != I_HDTEX && s_val[i] != s_def[i])
+        if (k_items[i].ini && row_works(i) && i != I_HDTEX && s_val[i] != s_def[i])
             custom = 1;
     for (i = 0; i < I_COUNT; i++) {
-        if (!k_items[i].ini)
+        if (!k_items[i].ini || !row_works(i))
             continue;
         /* all on their defaults: as defaults, so they stay automatic */
         snprintf(b, sizeof b, "%d", custom || i == I_HDTEX ? s_val[i] : k_items[i].def);
@@ -310,6 +403,8 @@ static void show(void)
     for (i = 0; i < I_COUNT && n < sizeof text - 80; i++) {
         const struct item *it = &k_items[i];
         const char *mark = i == s_sel ? ">" : "";
+        if (!row_works(i))
+            continue;
         if (i == I_SAVE)
             n += (size_t)snprintf(text + n, sizeof text - n, " \n");
         if (it->values)
@@ -417,7 +512,8 @@ static unsigned pad_buttons(void)
 #define XINPUT_GAMEPAD_BACK       0x0020
 #define XINPUT_GAMEPAD_A          0x1000
 #define XINPUT_GAMEPAD_B          0x2000
-static unsigned pad_buttons(void) { return 0; }
+extern unsigned xbox_InputHostButtons(void);         /* toolkit xinput_device.c */
+static unsigned pad_buttons(void) { return xbox_InputHostButtons(); }
 #endif
 
 #define PAD_COMBO (XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_START)
@@ -485,7 +581,10 @@ void ssx3_SettingsMenuPoll(void)
             set_open(0);
             return;
         }
-        s_sel = (s_sel + I_COUNT * 4 + down - up) % I_COUNT;
+        for (; down > up; down--)
+            do s_sel = (s_sel + 1) % I_COUNT; while (!row_works(s_sel));
+        for (; up > down; up--)
+            do s_sel = (s_sel + I_COUNT - 1) % I_COUNT; while (!row_works(s_sel));
         while (left-- > 0)
             change(-1);
         while (right-- > 0)

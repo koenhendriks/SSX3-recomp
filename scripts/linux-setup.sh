@@ -24,37 +24,7 @@ fi
 SRC="$(realpath "$SRC")"
 
 # ── 1. dependencies ─────────────────────────────────────────────────────
-missing=()
-for c in git git-lfs python3 cmake ninja cc glslc pkg-config; do
-    command -v "$c" >/dev/null || missing+=("$c")
-done
-if command -v pkg-config >/dev/null; then
-    for m in sdl2 epoxy openssl vulkan; do
-        pkg-config --exists "$m" || missing+=("lib:$m")
-    done
-    for m in SDL2_ttf fontconfig; do
-        pkg-config --exists "$m" || echo "note: $m not found: the game builds, the launcher is skipped"
-    done
-fi
-if [ ${#missing[@]} -gt 0 ]; then
-    echo "missing: ${missing[*]}" >&2
-    id=$(. /etc/os-release 2>/dev/null && echo "${ID:-} ${ID_LIKE:-}")
-    case " $id " in
-        *" fedora "*|*" rhel "*)
-            echo "  sudo dnf install gcc gcc-c++ cmake ninja-build git git-lfs python3 sdl2-compat-devel SDL2_ttf-devel \\" >&2
-            echo "      fontconfig-devel libepoxy-devel openssl-devel vulkan-headers vulkan-loader-devel glslc" >&2 ;;
-        *" arch "*)
-            echo "  sudo pacman -S --needed base-devel cmake ninja git git-lfs python sdl2 sdl2_ttf fontconfig libepoxy \\" >&2
-            echo "      openssl vulkan-headers vulkan-icd-loader shaderc" >&2 ;;
-        *" debian "*|*" ubuntu "*)
-            echo "  sudo apt-get install build-essential cmake ninja-build git git-lfs python3 pkg-config libsdl2-dev \\" >&2
-            echo "      libsdl2-ttf-dev libfontconfig-dev libepoxy-dev libssl-dev libvulkan-dev glslc" >&2 ;;
-        *)
-            echo "  a C toolchain, cmake, ninja, pkg-config, SDL2, SDL2_ttf, fontconfig, libepoxy, OpenSSL," >&2
-            echo "  the Vulkan headers and loader, and glslc (all with headers)" >&2 ;;
-    esac
-    exit 1
-fi
+"$HERE/scripts/linux-deps.sh" || exit 1
 
 # ── 2. the game files ───────────────────────────────────────────────────
 GAME="$HERE/game"
@@ -74,7 +44,8 @@ elif [ -d "$SRC" ]; then
     mkdir "$GAME"
     cp "$SRC/$xbe" "$GAME/$xbe"
     for f in "$SRC"/*; do
-        [ "$(basename "$f")" = "$xbe" ] || ln -s "$f" "$GAME/$(basename "$f")"
+        case "$(basename "$f")" in "$xbe"|default_analysis.json) continue ;; esac   # regen writes both
+        ln -s "$f" "$GAME/$(basename "$f")"
     done
     echo "game/: $xbe copied, the rest linked from $SRC"
 else

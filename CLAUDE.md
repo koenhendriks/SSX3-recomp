@@ -1050,6 +1050,12 @@ All env defaults are set in `src/main.c` only when unset, so a run can override 
   a core from before this work exists too (coredumpctl list ssx3_recomp).
   Heap corrupted earlier by something else; suspect around the target
   resize at boot (vkr_set_target / flip_thread reading c->sw x c->sh).
+  2026-12-27: not reproduced and cause not found: 0 in 40 boots at 1080 lines
+  and 0 in 12 with the host code under AddressSanitizer (llvmpipe, dummy
+  audio, no pad: a real GPU driver, PulseAudio and pads were not in play).
+  One real use after free fixed there (fb_present_sdl.c, two resizes within
+  one upload), but it only wrote to the freed buffer with an overlay on. An
+  abort now leaves a [CRASH] report with the stack of the thread that found it.
 - MODERN RACE CAMERA (2026-10-18, off by default; launcher checkbox or
   RECOMP_CAM=1):
   src/camera_mode.c around the in-game update (sub_000CC8F0 wrapper): the

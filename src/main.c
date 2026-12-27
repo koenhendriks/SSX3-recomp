@@ -422,7 +422,7 @@ extern void CGDisplayModeRelease(CGDisplayModeRef mode);
 #endif
 
 /* The primary display's size in pixels (0 if unknown), for the RECOMP_RES and
- * widescreen "auto" defaults. Windows only had this before; on macOS the game
+ * widescreen "auto" defaults. Windows only had this before; elsewhere the game
  * started at 1080 and 4:3 until the window was resized. */
 static void host_display_size(int *cx, int *cy)
 {
@@ -438,6 +438,11 @@ static void host_display_size(int *cx, int *cy)
             *cy = (int)CGDisplayModeGetPixelHeight(m);
             CGDisplayModeRelease(m);
         }
+    }
+#elif defined(__linux__)
+    {
+        extern int xbox_FramebufferDisplaySize(int *w, int *h);     /* fb_present_sdl.c */
+        xbox_FramebufferDisplaySize(cx, cy);
     }
 #endif
 }
@@ -690,6 +695,7 @@ static void install_crash_handler(void) {}
 #else /* !_WIN32 */
 
 #include <signal.h>
+#include <pthread.h>
 #include "uc_regs.h"
 #include <execinfo.h>
 #include <unistd.h>
@@ -790,7 +796,7 @@ static void segv_handler(int sig, siginfo_t *si, void *uc_)
     ucontext_t *uc = (ucontext_t *)uc_;
     void *bt[32];
     uintptr_t fault = (uintptr_t)si->si_addr;
-    int n;
+    int n, i;
     uintptr_t pc = (uintptr_t)UC_PC(uc);
 #if defined(__APPLE__)
     /* Darwin reports an access to a protected page as SIGBUS. */
@@ -817,12 +823,17 @@ static void segv_handler(int sig, siginfo_t *si, void *uc_)
             g_ebx, g_esi, g_edi);
     fprintf(stderr, "  Xbox VA of fault: 0x%08X\n",
             (uint32_t)(fault - (uintptr_t)g_xbox_mem_offset));
+    alarm(10);                  /* a report stuck on a lock the crashed thread holds: end anyway */
     print_guest_stack();
     journal_crash_context();
     n = backtrace(bt, 32);
-    backtrace_symbols_fd(bt, n, 2);
+    for (i = 0; i < n; i++) {           /* indented: part of the report (log.c grade) */
+        if (write(2, "    ", 4) != 4)
+            break;
+        backtrace_symbols_fd(&bt[i], 1, 2);
+    }
     session_end();
-    _exit(139);
+    _exit(128 + sig);
 }
 
 static void install_crash_handler(void)
@@ -831,10 +842,47 @@ static void install_crash_handler(void)
     memset(&sa, 0, sizeof(sa));
     sa.sa_sigaction = segv_handler;
     sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    {
+        void *bt[2];
+        backtrace(bt, 2);       /* its first call allocates: not from inside a malloc abort */
+    }
     sigaction(SIGSEGV, &sa, NULL);
     sigaction(SIGBUS, &sa, NULL);
     sigaction(SIGILL, &sa, NULL);
+    sigaction(SIGFPE, &sa, NULL);
+    sigaction(SIGABRT, &sa, NULL);      /* the C library found its heap damaged */
 }
+
+#ifndef __EMSCRIPTEN__
+/* Ctrl+C, a logout, Steam's Stop or kill: end as closing the window does, with
+ * the log written out and the session's summary. One thread waits for these;
+ * they are blocked in every other (inherited), so call it before the first. */
+static void *quit_signals_thread(void *set)
+{
+    extern void xbox_BeforeExit(void);
+    int sig = 0;
+    sigwait((sigset_t *)set, &sig);
+    alarm(5);
+    fprintf(stderr, "[EXIT] signal %d\n", sig);
+    xbox_BeforeExit();
+    _exit(128 + sig);
+}
+
+static void install_quit_signals(void)
+{
+    static sigset_t set;
+    pthread_t th;
+    sigemptyset(&set);
+    sigaddset(&set, SIGINT);
+    sigaddset(&set, SIGTERM);
+    sigaddset(&set, SIGHUP);
+    pthread_sigmask(SIG_BLOCK, &set, NULL);
+    if (pthread_create(&th, NULL, quit_signals_thread, &set) == 0)
+        pthread_detach(th);
+    else
+        pthread_sigmask(SIG_UNBLOCK, &set, NULL);
+}
+#endif
 #endif /* _WIN32 */
 
 /* The game folder (the rip: default.xbe + data\): RECOMP_GAME_DIR, else
@@ -1144,6 +1192,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         return dump_for(__argc, __argv);
     args_to_env(__argc, __argv);
 #endif
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+    install_quit_signals();
+#endif
 #ifdef _WIN32
     /* Keep the display (and the PC) awake while the game runs: Windows does
      * not count controller input as activity, so a race played on a pad
@@ -1189,6 +1240,14 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         /* RECOMP_FPS above 60 (docs/HIGH-FPS.md): the images between the
          * game's frames get no motion blur -- with it on they would flicker. */
         const char *f = getenv("RECOMP_FPS"), *mb = getenv("RECOMP_MBLUR");
+#ifndef _WIN32
+        /* they reach the window through Direct3D shared textures only */
+        if (f && *f && atoi(f) != 60) {
+            fprintf(stderr, "[SETTINGS] RECOMP_FPS=%s ignored: frame rates other than 60 are Windows only\n", f);
+            _putenv_s("RECOMP_FPS", "60");
+            f = NULL;
+        }
+#endif
         if (f && *f && atoi(f) != 60 && mb && *mb && atof(mb) > 0.0) {
             _putenv_s("RECOMP_MBLUR", "0");
             fprintf(stderr, "[SETTINGS] motion blur off: it does not combine with RECOMP_FPS=%s\n", f);
@@ -1374,6 +1433,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     SymSetOptions(SYMOPT_DEFERRED_LOADS | SYMOPT_UNDNAME);
     SymInitialize(GetCurrentProcess(), NULL, TRUE);
     AddVectoredExceptionHandler(1, veh_handler);
+#else
+    install_crash_handler();
+#endif
     {
         /* RECOMP_TEST_CRASH=<seconds>: fault on purpose after that long, to
          * test the crash report and minidump. */
@@ -1381,9 +1443,6 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         if (tc && atoi(tc) > 0)
             CloseHandle(CreateThread(NULL, 0, test_crash_thread, (LPVOID)(intptr_t)atoi(tc), 0, NULL));
     }
-#else
-    install_crash_handler();
-#endif
 
     /* Step 1: Load XBE */
     {
