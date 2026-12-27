@@ -13535,9 +13535,18 @@ index 0000000..c95cedd
 +
 +#endif
 diff --git a/src/kernel/xbox_memory_layout.c b/src/kernel/xbox_memory_layout.c
-index 0f1c02e..0e771e0 100644
+index 0f1c02e..31972ea 100644
 --- a/src/kernel/xbox_memory_layout.c
 +++ b/src/kernel/xbox_memory_layout.c
+@@ -83,7 +83,7 @@ static void *g_mirror_views[XBOX_NUM_MIRRORS] = {0};
+  * question. */
+ static void *g_span_base = NULL;
+ static size_t g_span_size = 0;
+-/* POSIX, RECOMP_EXT_VMA only: the span holds the whole 4 GB guest window, and
++/* POSIX, 64-bit hosts or RECOMP_EXT_VMA: the span holds the whole 4 GB guest window, and
+  * every fixed-address window is carved out of it (layout_map_view,
+  * layout_commit_at). See the span reservation in xbox_MemoryLayoutInit. */
+ static int g_span_whole_window = 0;
 @@ -450,11 +450,11 @@ static const struct { uint32_t offset; uint32_t busy_mask; } NV2A_ACK[] = {
       *
       * Holding them at zero is correct rather than convenient: nothing here
@@ -14070,6 +14079,31 @@ index 0f1c02e..0e771e0 100644
      }
      fflush(stderr);
      /* Counts only, without the report's lock: the thread being reported
+@@ -2625,15 +2907,15 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
+          * otherwise run to 0xE8000000 and hold 0x80000000 against it. */
+         if (g_span_size > XBOX_CONTIG_BASE)
+             g_span_size = XBOX_CONTIG_BASE;
+-        /* RECOMP_EXT_VMA: hold the whole 4 GB guest window, as Windows does
+-         * with its placeholder. Linux places mappings top-down, so the host
+-         * range just above a fresh span is usually already taken: guest_vmem's
+-         * fixed reservation there failed (ENOMEM), and a span grown only to
+-         * GUEST_VMEM_TOP pushed the contiguous window onto the neighbour
+-         * instead. Each fixed window is carved out of the span as it is
+-         * mapped, and guest_vmem's range is handed over just before
+-         * guest_vmem_init. Off by default; the stock span is unchanged. */
+-        if (ext_vma_span(g_span_size)) {
++        /* 64-bit hosts and RECOMP_EXT_VMA: hold the whole 4 GB guest window,
++         * as Windows does with its placeholder. Linux places mappings
++         * top-down, so the host range just above a fresh span is usually
++         * already taken: the contiguous window, the NV2A, MCPX and tiled
++         * apertures then all failed to map and SSX 3 died on its first NV2A
++         * register access. Each fixed window is carved out of the span as it
++         * is mapped, and guest_vmem's range is handed over just before
++         * guest_vmem_init. */
++        if (sizeof(void *) > 4 || ext_vma_span(g_span_size)) {
+             g_span_size = (size_t)1 << 32;
+             g_span_whole_window = 1;
+         }
 @@ -2766,7 +3048,7 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
       * Helper macro: convert Xbox VA to actual mapped address.
       * When g_memory_offset == 0 (ideal case), this is identity.
@@ -14106,6 +14140,17 @@ index 0f1c02e..0e771e0 100644
                  fprintf(stderr, "  AC97: codec reported ready at 0x%08X"
                                  " (DirectSound will initialise)\n",
                          XBOX_MCPX_BASE + MCPX_AC97_CODEC_STATUS);
+@@ -3480,8 +3762,8 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
+             }
+             /* Inside the reservation this hands back the slice we are about
+              * to use; outside it (no reservation) this is a no-op on an
+-             * address we never held. When the span holds the whole window
+-             * (RECOMP_EXT_VMA), layout_map_view releases the slice itself:
++             * address we never held. When the span holds the whole window,
++             * layout_map_view releases the slice itself:
+              * freeing it here too would unmap it twice, and the second
+              * munmap could take out another thread's mapping in the gap. */
+             if (g_span_base && !g_span_whole_window)
 @@ -3584,11 +3866,9 @@ BOOL xbox_MemoryLayoutInit(const void *xbe_data, size_t xbe_size)
                          " contiguous window is not mapped\n");
              } else {
@@ -19827,7 +19872,7 @@ index 0000000..34213d5
 +#endif
 +#endif
 diff --git a/src/platform/win32_compat.c b/src/platform/win32_compat.c
-index deeb2c2..e5f525b 100644
+index deeb2c2..1e5649a 100644
 --- a/src/platform/win32_compat.c
 +++ b/src/platform/win32_compat.c
 @@ -18,6 +18,9 @@
@@ -20203,7 +20248,30 @@ index deeb2c2..e5f525b 100644
      }
      o->waitable_period_ms = period > 0 ? period : 0;
      o->waitable_armed = 1;
-@@ -1688,7 +1845,23 @@ VOID OutputDebugStringA(LPCSTR str)
+@@ -1553,6 +1710,12 @@ LPVOID VirtualAlloc(LPVOID address, SIZE_T size, DWORD allocationType, DWORD pro
+             return address;
+         /* fall through to a fresh mapping */
+     }
++    /* A bare reservation holds addresses, not memory: no access until it is
++     * committed, and not counted against the host's overcommit limit. */
++    if (!(allocationType & MEM_COMMIT)) {
++        prot = PROT_NONE;
++        flags |= MAP_NORESERVE;
++    }
+ 
+ #if defined(MAP_FIXED_NOREPLACE)
+     if (address) flags |= MAP_FIXED_NOREPLACE;
+@@ -1564,7 +1727,8 @@ LPVOID VirtualAlloc(LPVOID address, SIZE_T size, DWORD allocationType, DWORD pro
+         p = mach_map_fixed(address, size, prot ? prot : PROT_READ | PROT_WRITE);
+     } else
+ #endif
+-    p = mmap(address, size, prot ? prot : PROT_READ | PROT_WRITE, flags, -1, 0);
++    p = mmap(address, size, prot ? prot : (allocationType & MEM_COMMIT) ? PROT_READ | PROT_WRITE : PROT_NONE,
++             flags, -1, 0);
+     if (p == MAP_FAILED) {
+         SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+         return NULL;
+@@ -1688,7 +1852,23 @@ VOID OutputDebugStringA(LPCSTR str)
      if (str) fputs(str, stderr);
  }
  
@@ -20227,7 +20295,7 @@ index deeb2c2..e5f525b 100644
  
  BOOL IsDebuggerPresent(void)
  {
-@@ -1873,7 +2046,11 @@ DWORD XInputGetState(DWORD idx, XINPUT_STATE *state)
+@@ -1873,7 +2053,11 @@ DWORD XInputGetState(DWORD idx, XINPUT_STATE *state)
  BOOL TerminateProcess(HANDLE process, UINT exitCode)
  {
      (void)process;
@@ -20239,7 +20307,7 @@ index deeb2c2..e5f525b 100644
  }
  
  VOID OutputDebugStringW(LPCWSTR str)
-@@ -2236,6 +2413,18 @@ BOOL GlobalMemoryStatusEx(LPMEMORYSTATUSEX b)
+@@ -2236,6 +2420,18 @@ BOOL GlobalMemoryStatusEx(LPMEMORYSTATUSEX b)
      b->ullAvailPhys     = avail;
      b->ullTotalPageFile = b->ullTotalPhys + (ULONGLONG)swap.xsu_total;
      b->ullAvailPageFile = b->ullAvailPhys + (ULONGLONG)swap.xsu_avail;
