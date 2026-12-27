@@ -19,4 +19,6 @@ void ssx3_AchMedalsFrame(void);                 /* events, medals, peaks, rivals
 void ssx3_AchTricksFrame(void);                 /* feats within one event */
 void ssx3_AchWorldFrame(void);                  /* collectibles, challenges, lodge, riders */
 
+int  ssx3_AchWipeouts(void);                    /* ach_tricks.c: player 1's wipeouts in this event (after it: its last) */
+
 #endif
