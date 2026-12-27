@@ -35,7 +35,7 @@ for v in $variants; do
     gen="$HERE/src/recomp/gen"; [ $v = ntsc ] && gen="$HERE/work/ntsc/gen"
     mkdir -p "$W/$v/src/recomp/gen"
     rsync -rc "$HERE/CMakeLists.txt" "$W/$v/"
-    rsync -rc --delete "$HERE/cmake" "$HERE/tests" "$W/$v/"
+    rsync -rc --delete "$HERE/cmake" "$HERE/tests" "$HERE/achievements" "$HERE/third_party" "$W/$v/"
     rsync -rc --delete --exclude /src/recomp/gen "$HERE/src" "$W/$v/"
     rsync -rc --delete "$gen/" "$W/$v/src/recomp/gen/"
     { git -C "$HERE" describe --always --dirty --abbrev=7; git -C "$HERE" log -1 --format=%cs; } > "$W/$v/BUILD_INFO"
