@@ -263,34 +263,65 @@ static DWORD WINAPI test_crash_thread(LPVOID arg)
 /* A minidump of the crash in logs\crash_<time>.dmp: threads and stacks
  * (~1 MB; RECOMP_CRASH_DUMP=full adds the exe's data, ~45 MB; never the
  * guest's memory) -- open it with Visual Studio or WinDbg next to
- * build\ssx3_recomp.pdb. Once per run; RECOMP_CRASH_DUMP=0 skips it. */
+ * build\ssx3_recomp.pdb. Once per run; RECOMP_CRASH_DUMP=0 skips it.
+ * Written by a second process, this program started with DUMP_ARG
+ * (dump_for): MiniDumpWriteDump stops every other thread of the process it
+ * dumps, and from inside that process it then waited for ever for a lock one
+ * of them held (6 of 16 test crashes while pipelines were being compiled) --
+ * the game frozen on screen and nothing about the crash in the log. */
+#ifdef _WIN32
+#define DUMP_ARG "--write-crash-dump"
+
+static int dump_for(int argc, char **argv)
+{
+    MINIDUMP_EXCEPTION_INFORMATION mei;
+    HANDLE p, f;
+    DWORD pid;
+    BOOL ok;
+    if (argc != 7)
+        return 1;
+    pid = (DWORD)strtoul(argv[2], NULL, 10);
+    mei.ThreadId = (DWORD)strtoul(argv[3], NULL, 10);
+    mei.ExceptionPointers = (EXCEPTION_POINTERS *)(uintptr_t)strtoull(argv[4], NULL, 16);
+    mei.ClientPointers = TRUE;          /* an address in the crashed process */
+    if (!(p = OpenProcess(PROCESS_ALL_ACCESS, FALSE, pid)))
+        return 1;
+    f = CreateFileA(argv[6], GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE)
+        return 1;
+    ok = MiniDumpWriteDump(p, pid, f, (MINIDUMP_TYPE)strtoul(argv[5], NULL, 10), &mei, NULL, NULL);
+    CloseHandle(f);
+    return ok ? 0 : 1;
+}
+#endif
+
 static void write_crash_dump(EXCEPTION_POINTERS *ep)
 {
 #ifdef _WIN32
     static volatile LONG done;
     const char *e = getenv("RECOMP_CRASH_DUMP");
-    char path[MAX_PATH];
+    char path[MAX_PATH], exe[MAX_PATH], cmd[3 * MAX_PATH];
     SYSTEMTIME st;
-    HANDLE f;
-    MINIDUMP_EXCEPTION_INFORMATION mei;
-    if ((e && *e == '0') || InterlockedExchange(&done, 1))
+    STARTUPINFOA si = {sizeof si};
+    PROCESS_INFORMATION pi;
+    DWORD code = 1;
+    if ((e && *e == '0') || InterlockedExchange(&done, 1) || !GetModuleFileNameA(NULL, exe, sizeof exe))
         return;
     CreateDirectoryA(s_logs_dir, NULL);
     GetLocalTime(&st);
     snprintf(path, sizeof path, "%s\\crash_%04u%02u%02u-%02u%02u%02u.dmp", s_logs_dir, st.wYear,
              st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
-    f = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (f == INVALID_HANDLE_VALUE)
+    snprintf(cmd, sizeof cmd, "\"%s\" " DUMP_ARG " %lu %lu %llx %u \"%s\"", exe, GetCurrentProcessId(),
+             GetCurrentThreadId(), (unsigned long long)(uintptr_t)ep,
+             (unsigned)((e && (*e == 'f' || *e == 'F') ? MiniDumpWithDataSegs : 0)
+                        | MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules), path);
+    if (!CreateProcessA(exe, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi))
         return;
-    mei.ThreadId = GetCurrentThreadId();
-    mei.ExceptionPointers = ep;
-    mei.ClientPointers = FALSE;
-    if (MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), f,
-                          (MINIDUMP_TYPE)((e && (*e == 'f' || *e == 'F') ? MiniDumpWithDataSegs : 0)
-                                          | MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules),
-                          &mei, NULL, NULL))
-        fprintf(stderr, "[CRASH] minidump written to %s\n", path);
-    CloseHandle(f);
+    WaitForSingleObject(pi.hProcess, 30000);
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    fprintf(stderr, code == 0 ? "[CRASH] minidump written to %s\n" : "[CRASH] no minidump (%s)\n", path);
 #else
     (void)ep;
 #endif
@@ -553,7 +584,6 @@ static LONG CALLBACK veh_handler(PEXCEPTION_POINTERS ep)
             }
         }
 
-        write_crash_dump(ep);
         fprintf(stderr, "[CRASH] Access violation at RIP=0x%llX, fault addr=0x%llX (%s)\n",
             (unsigned long long)ep->ContextRecord->Rip,
             (unsigned long long)fault_addr,
@@ -583,6 +613,8 @@ static LONG CALLBACK veh_handler(PEXCEPTION_POINTERS ep)
             }
         }
         fflush(stderr);
+        log_drain();                    /* on disk, whatever happens to the dump */
+        write_crash_dump(ep);
         session_end();
     }
 
@@ -1104,6 +1136,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     (void)lpCmdLine;
     (void)nCmdShow;
 #ifdef _WIN32
+    if (__argc > 1 && !strcmp(__argv[1], DUMP_ARG))
+        return dump_for(__argc, __argv);
     args_to_env(__argc, __argv);
 #endif
 #ifdef _WIN32

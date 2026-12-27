@@ -1403,6 +1403,16 @@ All env defaults are set in `src/main.c` only when unset, so a run can override 
   Test it cold: `python3 tools/cold_shaders.py <exe> <copy.exe>` changes the
   shaders' id words, so the driver has never seen them; run the copy once
   (live.ps1 -Exe). RECOMP_VKR_PREWARM=0 = nothing ahead of time.
+- DEAD PAD / CRASH ~2 s AFTER A START ON A BUSY PC (fixed 2026-12-27): XAPI's
+  XInputGetCapabilities waits 50 ms for a USB request and then cancels it
+  without looking whether it finished meanwhile; the emulated controller could
+  take longer, and the cancel of a finished request broke the driver's lists:
+  no input all session, or a crash in sub_0027F718. sub_00281137
+  (ssx3_overrides.c) waits up to 2 s first. The crash then looked like a
+  freeze: MiniDumpWriteDump on our own process waited for a lock of a thread
+  it had stopped, with the log undrained. Now the crash is logged first and a
+  second process writes the dump (main.c DUMP_ARG). RECOMP_TEST_CRASH=2 on a
+  cold start tests it.
 - SLOW PCS (2026-12-27, player report #201365: a GTX 1050 laptop, "crawls" at a
   race start): src/auto_quality.c picks resolution, MSAA and draw distance
   when nobody chose them (nothing set: launcher.exe's simple window,
