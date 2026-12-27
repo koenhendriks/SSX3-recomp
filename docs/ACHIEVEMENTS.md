@@ -162,5 +162,5 @@ best scores per event, and the highest combo.
   out. After the money key nothing that rider buys counts. A collectible taken with a cheat does not come back.
 - 2026-12-27: all four parts together: a race (PAL), slopestyle with (NTSC-U) and without (PAL) cheats counted,
   free ride on a full save, the packed Windows program on both discs through its launcher, the AppImage on both
-  discs, unit tests: no crash. 60 FPS game speed as v1.6.0. Still open: 120 FPS on a visible screen, RecompLauncher
-  itself, two players, and the feats marked "set" from play.
+  discs, unit tests: no crash. 60 FPS game speed as v1.6.0. On a visible screen 120.0 and 60.0 pictures a second (v1.6.0:
+  119.9 and 60.0). Still open: RecompLauncher itself, two players, and the feats marked "set" from play.
