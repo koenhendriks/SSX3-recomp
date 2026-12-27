@@ -270,6 +270,32 @@ static int is_this_build(unsigned entry)
     return (entry ^ XBE_ENTRY_KEY_RETAIL) == VA(0x00181AD2) || (entry ^ XBE_ENTRY_KEY_DEBUG) == VA(0x00181AD2);
 }
 
+/* 1 when a disc with this entry point can be played: this build's, or the
+ * other version's when its program is beside the launcher (a release has one
+ * per version; main.c run_other_build hands over). *ver = the version, for
+ * the status line; on 0, msg says why not. */
+static int version_ok(unsigned entry, const char **ver, char *msg, size_t n)
+{
+    unsigned e = entry ^ XBE_ENTRY_KEY_RETAIL;
+    const char *other = e == 0x00181A22u ? "ssx3_recomp_ntsc" : e == 0x00181AD2u ? GAME_EXE : NULL;
+    char path[PATH_MAX + 32];
+    *ver = SSX3_BUILD_NAME;
+    if (is_this_build(entry))
+        return 1;
+    if (!other) {
+        snprintf(msg, n, "This is another version of SSX 3 than this program plays (PAL and NTSC-U).");
+        return 0;
+    }
+    snprintf(path, sizeof path, "%s/%s", s_dir, other);
+    if (strcmp(other, GAME_EXE) && access(path, X_OK) == 0) {
+        *ver = "NTSC-U, beta support: PAL is the best tested";
+        return 1;
+    }
+    snprintf(msg, n, "This copy of SSX 3 is another version than this program plays (" SSX3_BUILD_NAME
+             " only; the PAL and NTSC-U discs differ). Yours can be built from source: docs/PORTS.md.");
+    return 0;
+}
+
 /* Reads the XBE certificate (title id, name) and the entry point, which tells
  * builds with one title id apart. 0 = not an XBE. */
 static int read_xbe(const char *path, unsigned *title_id, unsigned *entry, char *name, size_t name_size)
@@ -310,6 +336,7 @@ static int read_xbe(const char *path, unsigned *title_id, unsigned *entry, char 
 static int check_game(const char *dir, char *msg, size_t n)
 {
     char xbe[PATH_MAX + 16], data[PATH_MAX + 8], name[48];
+    const char *ver;
     unsigned id = 0, entry = 0;
     if (!*dir) {
         snprintf(msg, n, "Choose your SSX 3 disc image (.iso) or the folder of its files (the one with default.xbe).");
@@ -339,12 +366,8 @@ static int check_game(const char *dir, char *msg, size_t n)
             snprintf(msg, n, "This is %s (title %08X). This build needs SSX 3 (4541003C).",
                      *name ? name : "another game", id);
             ok = 0;
-        } else if (!is_this_build(entry)) {
-            snprintf(msg, n, "This copy of SSX 3 is another version than this program plays (" SSX3_BUILD_NAME
-                     " only; the PAL and NTSC-U discs differ). Yours can be built from source: docs/PORTS.md.");
-            ok = 0;
-        } else {
-            snprintf(msg, n, "Found %s (" SSX3_BUILD_NAME ") disc image, %d files. Ready to play.", name,
+        } else if ((ok = version_ok(entry, &ver, msg, n))) {
+            snprintf(msg, n, "Found %s (%s) disc image, %d files. Ready to play.", name, ver,
                      xiso_file_count(x));
         }
         xiso_close(x);
@@ -373,12 +396,9 @@ static int check_game(const char *dir, char *msg, size_t n)
                  *name ? name : "another game", id);
         return 0;
     }
-    if (!is_this_build(entry)) {
-        snprintf(msg, n, "This copy of SSX 3 is another version than this program plays (" SSX3_BUILD_NAME
-                 " only; the PAL and NTSC-U discs differ). Yours can be built from source: docs/PORTS.md.");
+    if (!version_ok(entry, &ver, msg, n))
         return 0;
-    }
-    snprintf(msg, n, "Found %s (" SSX3_BUILD_NAME "). Ready to play.", name);
+    snprintf(msg, n, "Found %s (%s). Ready to play.", name, ver);
     return 1;
 }
 

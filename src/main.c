@@ -40,9 +40,13 @@
 #include <windows.h>
 #else
 #include "platform/win32_compat.h"
+#include <unistd.h>
 #endif
 #ifdef _WIN32
 #include <dbghelp.h>
+#define EXE_SUFFIX ".exe"
+#else
+#define EXE_SUFFIX ""
 #endif
 #include <stdio.h>
 #ifdef _WIN32
@@ -974,6 +978,42 @@ static int run_other_build(const char *xbe_path, int *code)
     *code = (int)ec;
     return 1;
 }
+#elif defined(__linux__)
+/* The same on Linux (the AppImage has ssx3_recomp and ssx3_recomp_ntsc),
+ * from the XBE as loaded, so a disc image works too. The other program takes
+ * this one's place: same process, environment and output. Returns when these
+ * are our files or there is no program for them. */
+static void run_other_build(const void *xbe, size_t size, char **argv)
+{
+    char path[1100], *slash;
+    const char *name;
+    uint32_t ent, e;
+    ssize_t n;
+    if (size < 0x12C)
+        return;
+    memcpy(&ent, (const uint8_t *)xbe + 0x128, 4);
+    e = ent ^ 0xA8FC57ABu;
+    if (e == YOUR_GAME_ENTRY_POINT || (ent ^ 0x94859D4Bu) == YOUR_GAME_ENTRY_POINT)
+        return;
+    name = e == 0x00181A22u ? "ssx3_recomp_ntsc" : e == 0x00181AD2u ? "ssx3_recomp" : NULL;
+    if (!name || getenv("SSX3_CHAINED"))        /* never back and forth */
+        return;
+    n = readlink("/proc/self/exe", path, 1000);
+    if (n <= 0)
+        return;
+    path[n] = 0;
+    if ((slash = strrchr(path, '/')) == NULL || !strcmp(slash + 1, name))
+        return;
+    strcpy(slash + 1, name);
+    if (access(path, X_OK) != 0)
+        return;
+    setenv("SSX3_CHAINED", "1", 1);
+    fflush(NULL);
+    execv(path, argv);
+    unsetenv("SSX3_CHAINED");
+}
+
+static char **s_argv;                           /* main()'s, for run_other_build */
 #endif
 
 #ifdef _WIN32
@@ -1431,6 +1471,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
             MessageBoxA(NULL, "default.xbe could not be read.", "SSX 3", MB_ICONERROR);
         return SSX3_EXIT_NO_XBE;
     }
+#ifdef __linux__
+    run_other_build(xbe_data, xbe_size, s_argv);
+#endif
     printf("XBE loaded: %zu bytes\n", xbe_size);
 #ifdef SSX3_AUTO_QUALITY
     {
@@ -1457,7 +1500,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
             const char *theirs = e == 0x00181A22u ? "the NTSC-U (North American) version"
                                : e == 0x00181AD2u ? "the PAL (European) version"
                                : "another version";
-            const char *prog = e == 0x00181A22u ? "ssx3_recomp_ntsc.exe" : e == 0x00181AD2u ? "ssx3_recomp.exe" : NULL;
+            const char *prog = e == 0x00181A22u ? "ssx3_recomp_ntsc" EXE_SUFFIX
+                             : e == 0x00181AD2u ? "ssx3_recomp" EXE_SUFFIX : NULL;
             char msg[500];
             if (prog)       /* a release has a program per version (run_other_build): it is not here */
                 snprintf(msg, sizeof msg, "This copy of SSX 3 is %s.\n\nThe program for it, %s, is not in "
@@ -1766,6 +1810,9 @@ int main(int argc, char **argv)
 {
 #ifndef _WIN32
     args_to_env(argc, argv);    /* WinMain does it on Windows */
+#ifdef __linux__
+    s_argv = argv;
+#endif
 #else
     (void)argc;
     (void)argv;
