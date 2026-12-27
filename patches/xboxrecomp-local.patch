@@ -1,3 +1,15 @@
+diff --git a/docs/runtime/environment-variables.md b/docs/runtime/environment-variables.md
+index fcb3fcb..ecd104b 100644
+--- a/docs/runtime/environment-variables.md
++++ b/docs/runtime/environment-variables.md
+@@ -155,6 +155,7 @@ See the [APU](../../src/apu/README.md) and [DirectSound](../../src/audio/README.
+ | `RECOMP_APU_MIXDOWN_ALL` | on | `0` limits the mixdown. | `apu_dsp.c` |
+ | `RECOMP_APU_DSP_ACK` | auto | DSP doorbell acknowledgement: `auto` derives it, `0`/`off` disables, or a list of addresses. | `apu_dsp.c` |
+ | `RECOMP_AUDIO_BUF_COUNT`, `RECOMP_AUDIO_BUF_SAMPLES` | built-in | Device buffer count and size. | `apu_sdl2.c`, `apu_xaudio2.c` |
++| `RECOMP_AUDIO_NO_DEVICE` | off | `1` plays as on a machine without a sound output device (silent, host-clock pacing), for tests. Windows only. | `apu_xaudio2.c` |
+ 
+ ## Input
+ 
 diff --git a/src/apu/CMakeLists.txt b/src/apu/CMakeLists.txt
 index 7e96f14..d040a0c 100644
 --- a/src/apu/CMakeLists.txt
@@ -12,6 +24,31 @@ index 7e96f14..d040a0c 100644
  else()
      # POSIX (macOS, Linux): platform layer (Win32 primitives on POSIX),
      # SDL2 for the audio device (apu_sdl2.c) and libm
+diff --git a/src/apu/apu_core.c b/src/apu/apu_core.c
+index 8ae9b20..046f36a 100644
+--- a/src/apu/apu_core.c
++++ b/src/apu/apu_core.c
+@@ -547,6 +547,12 @@ void mcpx_apu_monitor_init(MCPXAPUState *d, Error **errp)
+                             " expect underruns\n");
+         return;
+     }
++    /* No device: nothing is opened, and the host clock paces the APU
++     * (mcpx_apu_pace_step), so the guest runs as with sound. */
++    if (xa2_no_device()) {
++        fprintf(stderr, "[APU] no sound output device: the game plays without sound\n");
++        return;
++    }
+     fprintf(stderr, "[APU] %s unavailable, falling back to waveOut\n", XA2_BACKEND_NAME);
+ 
+     WAVEFORMATEX wfx = { 0 };
+@@ -561,6 +567,7 @@ void mcpx_apu_monitor_init(MCPXAPUState *d, Error **errp)
+                                0, 0, CALLBACK_NULL);
+     if (mr != MMSYSERR_NOERROR) {
+         fprintf(stderr, "[APU] waveOutOpen failed (error %u)\n", mr);
++        fprintf(stderr, "[APU] no sound output: the game plays without sound\n");
+         g_waveout.initialized = false;
+         return;
+     }
 diff --git a/src/apu/apu_dsp.c b/src/apu/apu_dsp.c
 index bd36f2a..3e0194a 100644
 --- a/src/apu/apu_dsp.c
@@ -111,10 +148,16 @@ index bd36f2a..3e0194a 100644
                      else       left  += mixbins[b][i];
                  }
 diff --git a/src/apu/apu_xaudio2.c b/src/apu/apu_xaudio2.c
-index e725646..c99db1a 100644
+index e725646..66dd79b 100644
 --- a/src/apu/apu_xaudio2.c
 +++ b/src/apu/apu_xaudio2.c
-@@ -24,7 +24,9 @@
+@@ -19,12 +19,15 @@
+ #define COBJMACROS
+ #include <windows.h>
+ #include <xaudio2.h>
++#include <mmdeviceapi.h>
+ 
+ #pragma comment(lib, "xaudio2.lib")
  #pragma comment(lib, "ole32.lib")
  
  #define XA2_SAMPLE_RATE   48000
@@ -125,7 +168,7 @@ index e725646..c99db1a 100644
  /* Device buffer size and count. Defaults 512 x 4 (10.7 ms each, 43 ms
   * worst case queued); RECOMP_AUDIO_BUF_SAMPLES and RECOMP_AUDIO_BUF_COUNT
   * override them at xa2_init, clamped to the static storage below. */
-@@ -59,7 +61,59 @@ static IXAudio2SourceVoice    *g_xa2_source = NULL;
+@@ -59,7 +62,59 @@ static IXAudio2SourceVoice    *g_xa2_source = NULL;
   * XA2_NUM_BUFS slots the staging buffer was the oldest queued one, and
   * filling it overwrote audio the device had not played yet. */
  #define XA2_RING (XA2_NUM_BUFS + 1)
@@ -186,7 +229,53 @@ index e725646..c99db1a 100644
  static int                     g_xa2_next_buf = 0;
  static int                     g_xa2_fill = 0;  /* samples staged in bufs[next_buf] */
  static unsigned  g_xa2_underruns;
-@@ -75,6 +129,7 @@ int xa2_init(void)
+@@ -68,6 +123,45 @@ static ULONGLONG g_xa2_underrun_logged;
+ static int                     g_xa2_initialized = 0;
+ static int                     g_xa2_frames_written = 0;
+ 
++static int                     g_xa2_no_device = 0;
++
++int xa2_no_device(void)
++{
++    return g_xa2_no_device;
++}
++
++/* 1 when the system has a default output device. Asked before XAudio2 is
++ * used: with no device (nothing plugged in, all disabled, a remote session
++ * without sound) Windows' CreateMasteringVoice returns an error, but Wine's
++ * (FAudio, xaudio2_9.dll) gets the same E_NOTFOUND from
++ * GetDefaultAudioEndpoint, goes on with a NULL device and crashes.
++ * RECOMP_AUDIO_NO_DEVICE=1 is a machine without one, for tests. */
++static int have_output_device(void)
++{
++    static const GUID clsid_enum = {0xBCDE0395, 0xE52F, 0x467C, {0x8E, 0x3D, 0xC4, 0x57, 0x92, 0x91, 0x69, 0x2E}};
++    static const GUID iid_enum   = {0xA95664D2, 0x9614, 0x4F35, {0xA7, 0x46, 0xDE, 0x8D, 0xB6, 0x36, 0x17, 0xE6}};
++    IMMDeviceEnumerator *en = NULL;
++    IMMDevice *dev = NULL;
++    HRESULT hr;
++
++    g_xa2_no_device = xa2_env_int("RECOMP_AUDIO_NO_DEVICE", 0, 0, 1);
++    if (g_xa2_no_device)
++        return 0;
++    hr = CoCreateInstance(&clsid_enum, NULL, CLSCTX_ALL, &iid_enum, (void **)&en);
++    if (FAILED(hr) || !en)
++        return 1;                       /* cannot tell: XAudio2 finds out */
++    hr = en->lpVtbl->GetDefaultAudioEndpoint(en, eRender, eConsole, &dev);
++    if (SUCCEEDED(hr) && dev)
++        dev->lpVtbl->Release(dev);
++    en->lpVtbl->Release(en);
++    if (SUCCEEDED(hr))
++        return 1;
++    g_xa2_no_device = hr == HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
++    if (!g_xa2_no_device)
++        fprintf(stderr, "[XA2] GetDefaultAudioEndpoint failed: 0x%08lX\n", hr);
++    return 0;
++}
++
+ int xa2_init(void)
+ {
+     HRESULT hr;
+@@ -75,6 +169,7 @@ int xa2_init(void)
      WAVEFORMATEX wfx = { 0 };
  
      if (g_xa2_initialized) return 1;
@@ -194,7 +283,17 @@ index e725646..c99db1a 100644
  
      g_xa2_buf_samples = xa2_env_int("RECOMP_AUDIO_BUF_SAMPLES",
                                      XA2_BUF_SAMPLES_DEFAULT,
-@@ -128,9 +183,19 @@ int xa2_init(void)
+@@ -89,6 +184,9 @@ int xa2_init(void)
+     }
+     com_initialized = SUCCEEDED(hr);
+ 
++    if (!have_output_device())
++        goto fail;
++
+     hr = XAudio2Create(&g_xa2, 0, XAUDIO2_DEFAULT_PROCESSOR);
+     if (FAILED(hr) || !g_xa2) {
+         fprintf(stderr, "[XA2] XAudio2Create failed: 0x%08lX\n", hr);
+@@ -128,9 +226,19 @@ int xa2_init(void)
      g_xa2_initialized = 1;
      g_xa2_frames_written = 0;
  
@@ -216,7 +315,7 @@ index e725646..c99db1a 100644
      return 1;
  
  fail:
-@@ -186,10 +251,27 @@ int xa2_submit_samples(const int16_t *samples, int num_samples)
+@@ -186,10 +294,27 @@ int xa2_submit_samples(const int16_t *samples, int num_samples)
          idx = g_xa2_next_buf;
          n = XA2_BUF_SAMPLES - g_xa2_fill;
          if (n > num_samples) n = num_samples;
@@ -247,7 +346,7 @@ index e725646..c99db1a 100644
          num_samples -= n;
          if (g_xa2_fill < XA2_BUF_SAMPLES)
              break;
-@@ -199,6 +281,14 @@ int xa2_submit_samples(const int16_t *samples, int num_samples)
+@@ -199,6 +324,14 @@ int xa2_submit_samples(const int16_t *samples, int num_samples)
                                       XAUDIO2_VOICE_NOSAMPLESPLAYED);
          if ((int)state.BuffersQueued >= XA2_NUM_BUFS) { ok = 0; continue; }
  
@@ -262,7 +361,7 @@ index e725646..c99db1a 100644
          memset(&xbuf, 0, sizeof(xbuf));
          xbuf.AudioBytes = XA2_BUF_SAMPLES * XA2_CHANNELS * sizeof(int16_t);
          xbuf.pAudioData = (const BYTE *)g_xa2_bufs[idx];
-@@ -207,6 +297,25 @@ int xa2_submit_samples(const int16_t *samples, int num_samples)
+@@ -207,6 +340,25 @@ int xa2_submit_samples(const int16_t *samples, int num_samples)
  
          g_xa2_next_buf = (idx + 1) % XA2_RING;
          g_xa2_frames_written++;
@@ -288,21 +387,33 @@ index e725646..c99db1a 100644
      }
      return ok;
  }
-@@ -272,7 +381,7 @@ uint64_t xa2_samples_played(void)
+@@ -272,7 +424,8 @@ uint64_t xa2_samples_played(void)
  
  #else /* !_WIN32: apu_sdl2.c implements the same contract over SDL2 */
  
 -/* ISO C wants at least one declaration in a translation unit. */
 -typedef int apu_xaudio2_posix_unused;
++int xa2_no_device(void) { return 0; }
 +int xa2_channels(void) { return 2; }      /* 5.1: Windows (XAudio2) only */
 +void xa2_surround_push(const int16_t *s4, int n) { (void)s4; (void)n; }
  
  #endif /* _WIN32 */
 diff --git a/src/apu/apu_xaudio2.h b/src/apu/apu_xaudio2.h
-index 583fc70..618ef0e 100644
+index 583fc70..e9e42b5 100644
 --- a/src/apu/apu_xaudio2.h
 +++ b/src/apu/apu_xaudio2.h
-@@ -68,4 +68,10 @@ unsigned xa2_underruns(void);
+@@ -17,6 +17,10 @@
+ /* Initialize the device backend. Returns 1 on success, 0 on failure. */
+ int xa2_init(void);
+ 
++/* After a failed xa2_init: 1 when the system has no output device at all, so
++ * another API has nothing to play on either (Windows; 0 on POSIX hosts). */
++int xa2_no_device(void);
++
+ /* Shut down XAudio2 and release all resources. */
+ void xa2_shutdown(void);
+ 
+@@ -68,4 +72,10 @@ unsigned xa2_underruns(void);
   * cannot see). */
  uint64_t xa2_samples_played(void);
  

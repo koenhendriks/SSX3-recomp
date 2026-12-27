@@ -218,7 +218,7 @@ static const struct { const char *tag; int level; } k_tags[] = {
     {"[XA2] web audio", LOG_INFO}, {"[XA2] Shut down", LOG_DEBUG},
     {"[XA2]", LOG_ERROR},               /* the rest: failures */
     {"[APU] XAudio2 unavailable", LOG_WARN}, {"[APU] waveOut audio output initialized", LOG_INFO},
-    {"[APU] waveOutOpen failed", LOG_ERROR},
+    {"[APU] waveOutOpen failed", LOG_ERROR}, {"[APU] no sound output", LOG_WARN},
     {"[VKR] device:", LOG_INFO}, {"[VKR] MSAA", LOG_INFO}, {"[VKR] window", LOG_INFO},
     {"[ICALL] Failed", LOG_ERROR}, {"[VKR] upload buffer full", LOG_ERROR},
     {"[VKR] pipeline creation failed", LOG_ERROR}, {"[VKR] init failed", LOG_CRITICAL},
