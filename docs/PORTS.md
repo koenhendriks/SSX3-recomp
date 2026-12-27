@@ -167,5 +167,13 @@ exact hit.
 The function that lists the saves (`0x00121750`) differs in NTSC-U; the list's layout, which the override reads, is
 the same (`+0x34C`, 0x414 bytes each, folder at `+0x105`).
 
+Added 2026-12-27 for the medal achievements (`src/ach_medals.c`), with `match.py --data`: every operand in one place.
+
+| PAL | NTSC-U | What, and the evidence |
+|---|---|---|
+| `0x003469F0` | `0x00317C90` | the riders' career records (0xF88 bytes each, the same layout); 37 uses |
+| `0x003680FC`, `0x003680B0` | `0x0033939C`, `0x00339350` | the finished event's counts; the event's award; 11 and 21 uses |
+| `0x00367F92` | `0x00339232` | the event's mode; 50 uses |
+
 Not ported: `scripts/race_loop.sh` and the Windows test scripts in `tools/` still hold PAL vtables and a PAL poke
 address. Use `RECOMP_AUTONAV` on another build.
