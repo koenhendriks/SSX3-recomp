@@ -20,6 +20,8 @@
 #include <xinput.h>
 #else
 #include "platform/win32_compat.h"
+#include <strings.h>
+#include <unistd.h>
 #endif
 #include <stdint.h>
 #include <stdio.h>
@@ -138,6 +140,82 @@ static int monitor_height(void)
 #endif
 }
 
+#ifdef _WIN32
+#define PATH_SEP '\\'
+#else
+#define PATH_SEP '/'
+
+/* The program's own path, 0 = unknown (as GetModuleFileNameA). */
+static DWORD GetModuleFileNameA(void *module, char *out, DWORD n)
+{
+    (void)module;
+#if defined(__linux__)
+    {
+        ssize_t r = readlink("/proc/self/exe", out, n - 1);
+        if (r <= 0)
+            return 0;
+        out[r] = 0;
+        return (DWORD)r;
+    }
+#elif defined(__APPLE__)
+    {
+        extern int _NSGetExecutablePath(char *buf, uint32_t *size);
+        uint32_t sz = n;
+        return _NSGetExecutablePath(out, &sz) == 0 ? (DWORD)strlen(out) : 0;
+    }
+#else
+    (void)out; (void)n;
+    return 0;
+#endif
+}
+
+/* launcher.ini as launcher_sdl.c writes it: one section, key=value. The
+ * value's place in a line that has this key, NULL otherwise. */
+static char *ini_value(char *line, const char *key)
+{
+    size_t n = strlen(key);
+    return strncasecmp(line, key, n) == 0 && line[n] == '=' ? line + n + 1 : NULL;
+}
+
+static int GetPrivateProfileIntA(const char *section, const char *key, int def, const char *path)
+{
+    char line[4096], *v;
+    FILE *f = fopen(path, "r");
+    (void)section;
+    while (f && fgets(line, sizeof line, f))
+        if ((v = ini_value(line, key)) != NULL && *v != '\n')
+            def = atoi(v);
+    if (f)
+        fclose(f);
+    return def;
+}
+
+static void WritePrivateProfileStringA(const char *section, const char *key, const char *val, const char *path)
+{
+    char line[4096], tmp[MAX_PATH + 8];
+    FILE *in = fopen(path, "r"), *out;
+    int done = 0, any = 0;
+    snprintf(tmp, sizeof tmp, "%s.new", path);
+    if ((out = fopen(tmp, "w")) != NULL) {
+        while (in && fgets(line, sizeof line, in)) {
+            any = 1;
+            if (!ini_value(line, key))
+                fputs(line, out);
+            else if (!done++)
+                fprintf(out, "%s=%s\n", key, val);
+        }
+        if (!any)
+            fprintf(out, "[%s]\n", section);
+        if (!done)
+            fprintf(out, "%s=%s\n", key, val);
+        if (fclose(out) == 0)
+            rename(tmp, path);
+    }
+    if (in)
+        fclose(in);
+}
+#endif
+
 static void ini_path(char *out, size_t n)
 {
     char exe[MAX_PATH], *s;
@@ -146,7 +224,7 @@ static void ini_path(char *out, size_t n)
         snprintf(out, n, "launcher.ini");
         return;
     }
-    s = strrchr(exe, '\\');
+    s = strrchr(exe, PATH_SEP);
     if (s)
         s[1] = 0;
     snprintf(out, n, "%slauncher.ini", s ? exe : "");

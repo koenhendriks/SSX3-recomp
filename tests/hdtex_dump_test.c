@@ -12,7 +12,10 @@
 static int fails;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
 
-/* What vkr_hdtex.c links against: no renderer. */
+/* What vkr_hdtex.c links against: no renderer, no asset mods. */
+int xbox_mods_count(void) { return 0; }
+const char *xbox_mods_dir(void) { return ""; }
+const char *xbox_mods_name(int i) { (void)i; return ""; }
 void log_msg(int level, const char *cat, const char *fmt, ...) { (void)level; (void)cat; (void)fmt; }
 int vkr_has_bc7(VkrContext *c) { (void)c; return 0; }
 VkrTex *vkr_tex_create_bc7(VkrContext *c, uint64_t key, uint32_t w, uint32_t h,
