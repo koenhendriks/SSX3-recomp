@@ -222,7 +222,7 @@ static void ini_save(void)
 
 static char s_path[PATH_MAX];
 static int s_res, s_aspect, s_msaa, s_aniso, s_drawdist, s_shadows;
-static int s_crt, s_hdtex, s_hudedges, s_menustretch, s_skipintro, s_fastboot, s_debugmenu, s_moneycheat;
+static int s_crt, s_hdtex, s_hudedges, s_menustretch, s_skipintro, s_fastboot, s_debugmenu, s_moneycheat, s_achpopups;
 static int s_ink, s_ink_color = 4, s_ink_sharpen = 4, s_ink_lines = 4;   /* Ink & Color; k_pct indices */
 static int s_fullscreen, s_fps, s_mblur, s_cam, s_lang;
 static int s_loglevel = 2;
@@ -488,6 +488,7 @@ static void load_settings(void)
     s_fastboot = ini_int("fast_boot", 1);
     s_debugmenu = ini_int("debug_menu", 0);
     s_moneycheat = ini_int("money_cheat", 0);
+    s_achpopups = ini_int("ach_popups", 1);
     s_ink = ini_int("ink", 0);
     s_ink_color = ini_int("ink_color", 4);
     s_ink_sharpen = ini_int("ink_sharpen", 4);
@@ -518,6 +519,7 @@ static void save_settings(void)
     ini_set_int("fast_boot", s_fastboot);
     ini_set_int("debug_menu", s_debugmenu);
     ini_set_int("money_cheat", s_moneycheat);
+    ini_set_int("ach_popups", s_achpopups);
     ini_set_int("ink", s_ink);
     ini_set_int("ink_color", s_ink_color);
     ini_set_int("ink_sharpen", s_ink_sharpen);
@@ -549,6 +551,7 @@ static void reset_settings(void)
     s_fastboot = 1;
     s_debugmenu = 0;
     s_moneycheat = 0;
+    s_achpopups = 1;
     s_loglevel = 2;
     save_settings();
 }
@@ -1026,6 +1029,20 @@ static int copy_saves(const char *from, const char *to, const char *tree)
     return 1;
 }
 
+/* The achievements the player has are beside the saves (src/achievements.c). */
+static void copy_achievements(const char *from, const char *to)
+{
+    char src[PATH_MAX + 64], dst[PATH_MAX + 64];
+    pid_t pid;
+    snprintf(src, sizeof src, "%s/ssx3-achievements.json", from);
+    snprintf(dst, sizeof dst, "%s/ssx3-achievements.json", to);
+    if (file_exists(src) && !file_exists(dst)) {
+        char *cp[] = { "cp", "--no-preserve=mode", src, dst, NULL };
+        if (posix_spawnp(&pid, cp[0], NULL, NULL, cp, environ) == 0)
+            waitpid(pid, NULL, 0);
+    }
+}
+
 /* With a data folder the saves and the emulated hard disk are in it, so the
  * game folder can be read-only. The first time, the saves the player has are
  * copied over: from where a source build keeps them, else the game folder.
@@ -1058,6 +1075,7 @@ static void saves_setup(void)
             env_set("RECOMP_SAVE_DIR", src[i]);
             return;
         }
+        copy_achievements(src[i], saves);
     }
     env_set("RECOMP_SAVE_DIR", saves);
 }
@@ -1133,6 +1151,7 @@ static void settings_to_env(void)
     env_set("RECOMP_FAST_BOOT", s_fastboot ? NULL : "0");
     env_set("RECOMP_DEBUG_MENU", s_debugmenu ? "1" : NULL);
     env_set("RECOMP_MONEY_CHEAT", s_moneycheat ? "1" : NULL);
+    env_set("RECOMP_ACH_POPUPS", s_achpopups ? NULL : "0");
     env_set("RECOMP_LOG_LEVEL", pick(k_loglevel, N(k_loglevel), s_loglevel));
 }
 
@@ -1653,6 +1672,8 @@ static int draw_form(int *want_play)
     checkbox(L, y, 440, "Skip the intro movies", &s_skipintro);
     y += 24;
     checkbox(L, y, 480, "Fast boot (shorter title and hard-disk-check waits)", &s_fastboot);
+    y += 24;
+    checkbox(L, y, 480, "Achievement pop-ups (F1 in game has the list)", &s_achpopups);
     y += 24;
     checkbox(L, y, 520,
              "Debug mode: EA's quick-start menu (press Start on the title screen)", &s_debugmenu);

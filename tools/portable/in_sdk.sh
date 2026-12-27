@@ -59,5 +59,9 @@ cp /w/deps-src/SDL2/LICENSE.txt licenses/SDL2.txt
 cp /w/deps-src/SDL2_ttf/LICENSE.txt licenses/SDL2_ttf.txt
 cp /w/deps-src/SDL2_ttf/external/freetype/LICENSE.TXT licenses/FreeType.txt
 cp /w/xboxrecomp/LICENSE licenses/xboxrecomp.txt
+RL=/w/pal/third_party/rl-achievements
+cp $RL/LICENSE licenses/RecompAchievements.txt
+cp $RL/sdk/third_party/rcheevos/LICENSE licenses/rcheevos.txt
+cp $RL/sdk/third_party/cjson/LICENSE licenses/cJSON.txt
 [ -f /w/xboxrecomp/NOTICE ] && cp /w/xboxrecomp/NOTICE licenses/xboxrecomp-NOTICE.txt
 ls -l bin lib

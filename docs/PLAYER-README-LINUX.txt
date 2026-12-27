@@ -74,7 +74,8 @@ Controls
   An Xbox-style, PlayStation or Steam Deck controller works without setup. For
   Multi Play plug in two or more before pressing Play.
   Keyboard (player 1): Enter = Start, Z X A S = A B X Y, arrows = d-pad.
-  F11 or Alt+Enter: fullscreen.  F3: FPS counter.  F1: settings menu.
+  F11 or Alt+Enter: fullscreen.  F3: FPS counter.  F1: settings menu. "Achievements"
+  there opens the list of the game's 50 achievements; cheats give none.
   F12 (or both thumbsticks clicked together): mark a problem in the log, with a
   picture.
 

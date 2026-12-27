@@ -23,6 +23,7 @@
  * the skill table's globals; the skill setup itself (sub_000169B0) is not
  * run because it also writes the rider's rubber-band fields.
  */
+#include "achievements.h"
 #include "log.h"
 #ifdef _WIN32
 #include <windows.h>
@@ -215,14 +216,12 @@ static int shadow_bind(uint32_t base)
     return 1;
 }
 
+int ssx3_AiPilotOn(void);
+
 static void pilot(uint32_t self, uint32_t rec)
 {
     uint32_t base = rider_base(self), st, pad0, pad1;
-    if (s_pilot < 0) {
-        const char *e = getenv("RECOMP_AI_PILOT");
-        s_pilot = e && e[0] && e[0] != '0';
-    }
-    if (!s_pilot || base != ssx3_RiderObj(0))
+    if (!ssx3_AiPilotOn() || base != ssx3_RiderObj(0))
         return;
     /* Not after the finish (the replay behind the results replays the
      * race; its rider must keep its recorded input): the finish is a
@@ -243,6 +242,7 @@ static void pilot(uint32_t self, uint32_t rec)
     }
     if (!shadow_bind(base))
         return;
+    ssx3_AchCheat("pilot");
     if (s_catchup < 0.0f) {
         const char *e = getenv("RECOMP_AI_PILOT_CATCHUP");
         s_catchup = e && *e ? (float)atof(e) : 0.0f;
@@ -609,6 +609,15 @@ void ssx3_AiPilotSet(int on)
 {
     s_pilot = on ? 1 : 0;
     log_msg(LOG_INFO, "AIPILOT", "AI pilot %s", on ? "on" : "off");
+}
+
+int ssx3_AiPilotOn(void)
+{
+    if (s_pilot < 0) {
+        const char *e = getenv("RECOMP_AI_PILOT");
+        s_pilot = e && e[0] && e[0] != '0';
+    }
+    return s_pilot;
 }
 
 void ssx3_AiRiderInput(uint32_t self, uint32_t rec, int is_ai)

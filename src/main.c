@@ -35,6 +35,7 @@
 #endif
 #include "log.h"
 #include "journal.h"
+#include "achievements.h"
 #include "xiso.h"          /* the toolkit's disc image reader */
 #ifdef _WIN32
 #include <windows.h>
@@ -185,6 +186,7 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 static void session_end(void)
 {
     static volatile int done;
+    ssx3_AchShutdown();
     log_drain();                        /* the pump has seen the [EXIT] line */
     if (!done) {
         done = 1;
@@ -1452,22 +1454,6 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
      *   -- ~2x the frame rate in a race (9-12 vs 4-7 FPS). =0 for the old
      *   lock-step mode. */
     if (!getenv("RECOMP_NV2A_ACK_THREAD")) _putenv_s("RECOMP_NV2A_ACK_THREAD", "1");
-    /* Skip the intro movies (EA logo, THX, intro): the intro state plays the
-     * movies whose bits are set in the mask at 0x003083B8 (bit 0 EA, 1 THX,
-     * 2 intro; starts at 7) -- held at 0, none plays, and boot reaches the
-     * title in seconds instead of ~35 s (found by Corne Dorrestijn,
-     * scripts/race_loop.sh). RECOMP_SKIP_INTRO=0 plays them. Added to any
-     * RECOMP_POKE a run already sets. */
-    {
-        const char *skip = getenv("RECOMP_SKIP_INTRO");
-        if (!(skip && skip[0] == '0')) {
-            const char *poke = getenv("RECOMP_POKE");
-            char buf[256];
-            snprintf(buf, sizeof buf, "%s%s0x%X:0", poke && *poke ? poke : "",
-                     poke && *poke ? "," : "", VA(0x003083B8));
-            _putenv_s("RECOMP_POKE", buf);
-        }
-    }
 
 #if defined(__linux__) && defined(__aarch64__)
     /* The guest is x86: its lock-free code, and the pushbuffer / PUT hand-off
@@ -1554,7 +1540,25 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
             extern void (*volatile xbox_before_exit)(void);
             xbox_before_exit = session_end;
         }
+    }
 
+    /* Skip the intro movies (EA logo, THX, intro): the intro state plays the
+     * movies whose bits are set in the mask at 0x003083B8 (bit 0 EA, 1 THX,
+     * 2 intro; starts at 7) -- held at 0, none plays, and boot reaches the
+     * title in seconds instead of ~35 s (found by Corne Dorrestijn,
+     * scripts/race_loop.sh). RECOMP_SKIP_INTRO=0 plays them. Added to any
+     * RECOMP_POKE a run already sets. After run_other_build: the other program would
+     * inherit this one's address, and take it for a cheat of the player's. */
+    {
+        const char *skip = getenv("RECOMP_SKIP_INTRO"), *poke = getenv("RECOMP_POKE");
+        if (poke && *poke)
+            ssx3_AchCheat("poke");          /* the run's own */
+        if (!(skip && skip[0] == '0')) {
+            char buf[256];
+            snprintf(buf, sizeof buf, "%s%s0x%X:0", poke && *poke ? poke : "",
+                     poke && *poke ? "," : "", VA(0x003083B8));
+            _putenv_s("RECOMP_POKE", buf);
+        }
     }
     if (!load_xbe(s_game_xbe, &xbe_data, &xbe_size)) {
         journal_session_header(NULL, 0, s_game_dir);
@@ -1676,6 +1680,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
                 n += (size_t)snprintf(list + n, sizeof list - n, "%s%s", i ? ", " : "", xbox_mods_name(i));
             log_msg(LOG_INFO, "SETTINGS", "asset mods: %s", xbox_mods_count() ? list : "none");
         }
+        ssx3_AchStart();
     }
 
     /* Step 5: Initialize kernel bridge (thunk table in Xbox memory) */

@@ -9,6 +9,7 @@
  * the way recomp_manual.c does: the registers are thread-local, and a plain
  * `extern uint32_t g_eax` names the TLS template, not the running thread's copy.
  */
+#include "achievements.h"
 #include "log.h"
 #ifdef _WIN32
 #include <windows.h>
@@ -945,12 +946,17 @@ void sub_00054C60(void)
 
 /* "File read": checks and applies it (above), then hands the volumes and the
  * sound mode to the sound system -- but not when the screen loads without
- * messages (+0x49B), as this one does. Off for the options, then back on. */
+ * messages (+0x49B), as this one does. Off for the options, then back on.
+ * +0x474 is what was read: 0 a rider, 2 the options, else a replay; al = it is
+ * good and applied. */
 void sub_00078D50(void)
 {
     uint32_t scr = MEM32(SAVE_POPUP_VA);
+    int rider = MEM32(scr + 0x474) == 0;
     s_options_quiet = 0;
     sub_00078D50_gen();
+    if (rider && (g_eax & 0xFF))
+        ssx3_AchSaveLoaded();
     if (s_options_quiet)
         ST8(scr + 0x49B, s_options_quiet);
 }
@@ -1084,6 +1090,7 @@ static void money_add(int amount)
         cash = INT32_MAX;
     ST32(cash_va, (uint32_t)(int32_t)cash);
     s_money_key_pending = 1;
+    ssx3_AchCheat("money");
 }
 
 /* B8: player 1's cash, once a frame -- every change with the screen it
@@ -1144,6 +1151,17 @@ void sub_001AD870(void)
     }
     sub_001AD870_gen();
     money_watch();
+    ssx3_AchFrame();
+}
+
+/* Player 1 completed a Big Challenge (thiscall, this+0x24 = its id). For one that was completed before
+ * nothing changes in the player's record, so ach_world.c cannot see it there. Only looked at. */
+extern void sub_00168520_gen(void);
+extern void ssx3_AchChallengeDone(uint32_t id);
+void sub_00168520(void)
+{
+    ssx3_AchChallengeDone(MEM32(g_ecx + 0x24));
+    sub_00168520_gen();
 }
 
 /*
@@ -3410,6 +3428,8 @@ void sub_0013FD20(void)
                 "a handplant attempt starts it over", n0, step0 + 1, step0 < 9 ? code[step0] : 0);
     }
     InterlockedExchange(&s_cheat_on_now, st == 1);
+    if (st == 1)
+        ssx3_AchCheat("boost");
 }
 
 /* AI rider (src/ai_rider.c, docs/AI-RIDER.md): the two producers of a
