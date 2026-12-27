@@ -164,3 +164,6 @@ best scores per event, and the highest combo.
   free ride on a full save, the packed Windows program on both discs through its launcher, the AppImage on both
   discs, unit tests: no crash. 60 FPS game speed as v1.6.0. On a visible screen 120.0 and 60.0 pictures a second (v1.6.0:
   119.9 and 60.0). Still open: RecompLauncher itself, two players, and the feats marked "set" from play.
+- 2026-12-27: with a save loaded, the first dollar earned made what the save had count as "earned again" (first
+  collectible, maxed rider, Earnings goal, challenges): `report` in `ach_world.c` named all of the record each time.
+  Now only what is new since the last look. Tested outside the game with a made-up record, not yet in it.

@@ -160,13 +160,16 @@ static int has_mark(const char *what, const World *w)
     return ssx3_AchMarked(key(k, what, w, -1, -1));
 }
 
-/* What this record says was done without a cheat, whenever that was. */
+/* What this record says was done without a cheat: all of it for a loaded one (earlier), else only what
+ * is new since the last look, as the rest was not done now. */
 static void report(const World *w, void (*event)(const char *), int earlier)
 {
     char k[96];
     static int logged[8];
+    static struct { int collected[3], challenges, maxed; int32_t earned; } was;
     int collected[3] = {0}, left_out[3] = {0}, of[3] = {0}, done[3] = {0}, challenges, i, n;
-    int money = has_mark("money", w);
+    int money = has_mark("money", w), maxed;
+    int32_t earned = w->earned - s_bad_earned;
     for (i = 0; i < AREAS; i++) {
         uint32_t peak = MEM32(AREA_PEAK + (uint32_t)i * 0x64u);
         if (peak > 2)
@@ -190,26 +193,39 @@ static void report(const World *w, void (*event)(const char *), int earlier)
             done[peak] += !ssx3_AchMarked(key(k, "challenge", w, i, -1));
     }
     challenges = done[0] + done[1] + done[2];
+    maxed = w->maxed == N_ATTRIBUTE && !money && !has_mark("attribute", w);
+    if (earlier)
+        memset(&was, 0, sizeof was);
     s_fair_goals = 0;
     for (i = 0; i < 3; i++) {
-        if (collected[i] > 0)
+        int32_t goal = (int32_t)MEM32(EARNINGS_GOAL + (uint32_t)i * 4u);
+        if (collected[i] > was.collected[i]) {
             event("first_collectible");
-        if (of[i] > 0 && collected[i] >= of[i])
-            event("peak_collectibles");
-        if (w->earned - s_bad_earned >= (int32_t)MEM32(EARNINGS_GOAL + (uint32_t)i * 4u)) {
+            if (of[i] > 0 && collected[i] >= of[i])
+                event("peak_collectibles");
+        }
+        if (earned >= goal) {
             s_fair_goals |= 2u << i * 2;
-            event("earnings_goal");
+            if (was.earned < goal)
+                event("earnings_goal");
         }
         if (collected[i] >= (int32_t)MEM32(BRONZE_COLLECT + (uint32_t)i * 0x10u)
             && done[i] >= (int32_t)MEM32(BRONZE_CHALL + (uint32_t)i * 0x10u))
             s_fair_goals |= 1u << i * 2;
     }
-    if (challenges > 0)
+    if (challenges > was.challenges) {
         event("first_challenge");
-    if (challenges >= 25)
-        event("challenges_25");
-    if (w->maxed == N_ATTRIBUTE && !money && !has_mark("attribute", w))
+        if (challenges >= 25)
+            event("challenges_25");
+    }
+    if (maxed && !was.maxed)
         event("maxed_rider");
+    if (earlier || !ssx3_AchCheated()) {        /* nothing is said during a cheated ride: then after it */
+        memcpy(was.collected, collected, sizeof was.collected);
+        was.challenges = challenges;
+        was.maxed = maxed;
+        was.earned = earned;
+    }
     if (earlier && w->earned > w->cash && !money && !has_mark("bought", w))     /* less left than was earned */
         event("first_purchase");
     {
