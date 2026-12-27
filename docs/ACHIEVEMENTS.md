@@ -1,6 +1,6 @@
 # Achievements
 
-50 achievements for SSX 3 (1105 points), started 2026-12-27. The list players get is
+61 achievements for SSX 3 (1370 points), started 2026-12-27. The list players get is
 [`achievements/ssx3-recomp.json`](../achievements/ssx3-recomp.json), in the format of
 [Recomp Achievements](https://github.com/elripalda/RecompAchievements) (RecompLauncher's own system):
 the game's code reports a named event, the list turns it into an achievement. Titles and
@@ -69,19 +69,30 @@ read (found in the code and the save, not seen firing) / dropped (why).
 
 | # | Achievement | How | Points | Event name | State |
 |---|---|---|---|---|---|
-| 25 | **On a Roll** | Do a 10x combo in an event | 5 | `combo_10` | set |
+| 25 | **On a Roll** | Do a 10x combo in an event | 5 | `combo_10` | seen |
 | 26 | **Keep It Going** | Do a 20x combo in an event | 10 | `combo_20` | set |
 | 27 | **Crowd Pleaser** | Score 150,000 points in one event | 10 | `score_150k` | seen |
 | 28 | **Headliner** | Score 500,000 points in one event | 25 | `score_500k` | read |
 | 29 | **Seven Figures** | Score 1,000,000 points in one event | 50 | `score_1m` | read |
-| 30 | **Showing Off** | Land 10 uber tricks in one event | 25 | `ubers_10` | set |
+| 30 | **Showing Off** | Land 10 uber tricks in one event | 25 | `ubers_10` | seen |
 | 31 | **Still Spelling** | Do 5 super ubers in one event | 25 | `super_ubers_5` | seen |
-| 32 | **Sparks Everywhere** | Do 5 uber grinds in one event | 25 | `ubergrinds_5` | set |
+| 60 | **Spelling Bee** | Do 8 super ubers in one event | 25 | `super_ubers_8` | read |
+| 61 | **Word Perfect** | Do 10 super ubers in one event | 50 | `super_ubers_10` | read |
+| 32 | **Sparks Everywhere** | Do 5 uber grinds in one event | 25 | `ubergrinds_5` | seen |
+| 58 | **Welding Licence** | Do 8 uber grinds in one event | 25 | `ubergrinds_8` | read |
+| 59 | **Fireworks** | Do 10 uber grinds in one event | 50 | `ubergrinds_10` | read |
 | 33 | **Upside Down Day** | Do 10 handplants in one event | 25 | `handplants_10` | set |
+| 52 | **Hold That Pose** | Hold a handplant for 3 seconds | 5 | `handplant_3s` | read |
+| 53 | **Arm Day** | Hold a handplant for 5 seconds | 10 | `handplant_5s` | read |
+| 54 | **Ice Sculpture** | Hold a handplant for 8 seconds | 25 | `handplant_8s` | read |
+| 55 | **Hang Time** | Stay in the air for 5 seconds | 10 | `air_5s` | seen |
 | 34 | **Frequent Flyer** | Stay in the air for 8 seconds | 25 | `air_8s` | set |
-| 35 | **Commuter Rail** | Stay on a rail for 120 metres | 10 | `rail_120m` | set |
+| 56 | **Need a Boarding Pass** | Stay in the air for 9 seconds | 50 | `air_9s` | read |
+| 51 | **First Stop** | Stay on a rail for 25 metres | 5 | `rail_25m` | seen |
+| 35 | **Commuter Rail** | Stay on a rail for 120 metres | 10 | `rail_120m` | seen |
 | 36 | **End of the Line** | Stay on a rail for 300 metres | 25 | `rail_300m` | set |
-| 37 | **Excuse Me** | Knock down 3 riders in one race | 10 | `knockdowns_3` | set |
+| 37 | **Excuse Me** | Knock down 3 riders in one race | 10 | `knockdowns_3` | seen |
+| 57 | **Crowd Control** | Knock down 6 riders in one race | 10 | `knockdowns_6` | read |
 | 38 | **Snowplow** | Knock down 10 riders in one race | 25 | `knockdowns_10` | set |
 | 39 | **Not a Scratch** | Win a race without a single wipeout | 10 | `clean_win` | set |
 
@@ -96,7 +107,7 @@ read (found in the code and the save, not seen firing) / dropped (why).
 | 44 | **Retail Therapy** | Buy something in the lodge | 5 | `first_purchase` | seen |
 | 45 | **Pay Day** | Complete the Earnings goal of any peak | 10 | `earnings_goal` | set |
 | 46 | **Fully Tuned** | Raise every attribute of one rider to the maximum | 25 | `maxed_rider` | seen |
-| 47 | **Full Roster** | Win medals in Conquer the Mountain with five different riders | 25 | `medals_5_riders` | set |
+| 47 | **Full Roster** | Win medals in Conquer the Mountain with five different riders | 25 | `medals_5_riders` | seen |
 
 ### For the few (bonus: not needed for Mastered)
 
@@ -119,7 +130,7 @@ read (found in the code and the save, not seen firing) / dropped (why).
   with a `.bak` of the version before. A damaged file is set aside as `.damaged-<time>` and what can be
   read in it is kept. `from_save` = a save had it, `casual` = why; earned again for real, an unlock loses
   both (no second pop-up).
-- The F1 menu has "Achievements: 12 of 50" (the list) and "Achievement pop-ups" (also in the launchers and
+- The F1 menu has "Achievements: 12 of 61" (the list) and "Achievement pop-ups" (also in the launchers and
   `recomplauncher.json`). Under RecompLauncher, when it shows its own, the game shows none.
 - **Cheats** (`ssx3_AchCheat`): the boost cheat and the pilots block the event or free ride they were on in,
   until the next one is entered; a ride started from the debug menu, scripted input (`RECOMP_PAD_LIVE`,
@@ -171,3 +182,10 @@ best scores per event, and the highest combo.
   the Earnings goal still unlocks, a race too, and what is in the file stays.
 - 2026-12-27: first session of a player under the real RecompLauncher (v1.7.0): connected; an uber, uber grind,
   super uber, handplant, Big Challenge and purchase each unlocked in free ride, no warnings in the log.
+- 2026-12-27: all of the game's Career Highlights are in now (owner): 8 kinds of 3 levels (limits at 0x00301658, 24 are
+  needed for 100%, sub_000539D0); 11 were not. Its texts also name 5/10/15 handplants and 10/15/20 ubers, which
+  nothing in the game counts as a highlight.
+  The new ones: every limit tried outside the game with a made-up record; `rail_25m` and `air_5s` fired by themselves in
+  slopestyle (NTSC-U), a race (PAL) went as before.
+- 2026-12-27: second session of a player (v1.7.0, two races of Conquer the Mountain): 3 knockdowns, 10x combo, 120 m of
+  rail, 10 ubers, 5 super ubers, 5 uber grinds and the fifth rider's medal unlocked.
