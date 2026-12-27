@@ -1038,6 +1038,15 @@ static void saves_setup(void)
 }
 #endif
 
+/* Steam's gaming mode (gamescope: a Steam Deck, Bazzite, a couch PC). A window
+ * smaller than the screen is stretched to it there, so the game must take the
+ * whole screen to be drawn at the screen's own size. */
+static int gaming_mode(void)
+{
+    const char *desk = getenv("XDG_CURRENT_DESKTOP"), *ui = getenv("SteamGamepadUI");
+    return (desk && !strcasecmp(desk, "gamescope")) || (ui && *ui == '1');
+}
+
 static void play(void)
 {
     char exe[PATH_MAX + 16], cwd[PATH_MAX + 16], buf[64];
@@ -1115,7 +1124,7 @@ static void play(void)
     env_set("RECOMP_DRAW_DIST", pick(k_drawdist, N(k_drawdist), s_drawdist));
     env_set("RECOMP_SHADOW_RES", pick(k_shadows, N(k_shadows), s_shadows));
     env_set("RECOMP_CRT", s_crt ? "1" : NULL);
-    env_set("RECOMP_FULLSCREEN", s_fullscreen ? "1" : NULL);
+    env_set("RECOMP_FULLSCREEN", s_fullscreen || gaming_mode() ? "1" : NULL);
     env_set("RECOMP_LANGUAGE", s_lang > 0 ? k_lang[s_lang].value : system_language());
     env_set("RECOMP_FPS_OVERLAY", s_fps ? "1" : NULL);
     env_set("RECOMP_MBLUR", s_mblur ? "0.5" : NULL);

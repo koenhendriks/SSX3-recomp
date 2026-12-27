@@ -1,7 +1,7 @@
 #!/bin/sh
 # Stand-in for glslc inside the Steam Runtime SDK, which has none: copies the
-# SPIR-V made by a normal build (SPV_DIR, build-linux/vk/vkr_gen) to the -o path.
-# SPIR-V does not depend on the machine; build_portable.sh checks it is fresh.
+# SPIR-V prepare_spv.sh made (SPV_DIR) to the -o path. SPIR-V does not depend on
+# the machine.
 out=""
 while [ $# -gt 0 ]; do
     case "$1" in

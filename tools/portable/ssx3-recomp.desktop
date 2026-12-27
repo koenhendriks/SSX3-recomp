@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=SSX 3 (recompiled)
+Comment=Play SSX 3 from your own disc
+Exec=AppRun
+Icon=ssx3-recomp
+Categories=Game;SportsGame;
+Terminal=false
+StartupWMClass=ssx3-launcher
