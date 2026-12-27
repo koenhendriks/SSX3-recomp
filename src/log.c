@@ -370,7 +370,9 @@ static void note_exit(const char *l, size_t n)
     if (n >= sizeof line) n = sizeof line - 1;
     memcpy(line, l, n);
     line[n] = 0;
-    if ((e = strstr(line, "[EXIT] ")) != NULL)
+    if ((e = strstr(line, "[EXIT] signal ")) != NULL)         /* main.c, not on Windows */
+        snprintf(s_exit_how, sizeof s_exit_how, "stopped from outside (%s)", e + 7);
+    else if ((e = strstr(line, "[EXIT] ")) != NULL)
         snprintf(s_exit_how, sizeof s_exit_how, "the game ended itself (%s)", e + 7);
     else if (strstr(line, "[FBWIN] window closed"))
         snprintf(s_exit_how, sizeof s_exit_how, "window closed");
