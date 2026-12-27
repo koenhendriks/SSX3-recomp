@@ -845,7 +845,13 @@ All env defaults are set in `src/main.c` only when unset, so a run can override 
   the dashboard ("exit requested", state ? and 0 draws -> reported as
   [no pad]): every instance shared the partition images in
   %LOCALAPPDATA%\xboxrecomp. RECOMP_SYSTEM_DIR (main.c) moves them; live.ps1
-  gives each run directory its own (<dir>\system). Some older "[no pad]"
+  gives each run directory its own (<dir>\system). A player's saves (UDATA)
+  are in %LOCALAPPDATA%\xboxrecomp too since v0.2.9 (game\UDATA only when
+  that has none), or in a folder "portable" beside the program when he made
+  one (src/portable.c, issue #34: opt-in, because saves beside the program do
+  not follow him to a version unzipped elsewhere). SHGetFolderPath follows
+  USERPROFILE, not LOCALAPPDATA: set USERPROFILE to test with a made-up
+  profile. Some older "[no pad]"
   failures under parallel load were probably this.
 - INTERNAL RESOLUTION (2026-10-15): RECOMP_RES (main.c default 1080 =
   1440x1080; live.ps1 sets 1 for scripted runs; a value >= 240 is a frame
