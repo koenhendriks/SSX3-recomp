@@ -5,7 +5,7 @@ item is worked on by one subagent in its own workspace, then reviewed, merged
 and tested together before a release. Player reports are private: only their
 number and the finding are written here, never logs, names or paths.
 
-When everything is done (Prio 1-3 finished, or what is left can no longer be worked on), all
+When everything is done (Prio 1-4 finished, or what is left can no longer be worked on), all
 work is pushed and no agent runs: stop the loop and shut the PC down (owner, 2026-12-26).
 Stopping early for the usage limit is not "done": no shutdown then.
 
@@ -45,7 +45,15 @@ Four reports, all for v1.0.0.
 | #38 | Offer to join forces | for the owner | a question, not a bug: only the owner can answer it |
 | #39 | Options do not load at start | released | confirmed. The game's own routine for it was in the program but never called; the hard disk check now runs it: options, volumes and all high scores are there on the first menu, both discs. `RECOMP_LOAD_OPTIONS=0` = off. If the newest options save is damaged an older one is not tried. Not tested: options saves made on an NTSC-U disc |
 | #44 | Build fails at GetModuleFileNameA | released | confirmed and fixed with #12; gcc 15 and clang 21 |
-| #46 | Steam Deck | in progress | the AppImage with `--play` is released, not tested on a Deck. The Windows build under Wine: a crash without a sound device is fixed; 1 to 2 of 12 starts hang at "starting up", agent p3-appimage looks for the cause |
+| #46 | Steam Deck | released, open for a test on a Deck | the AppImage with `--play`, and RecompLauncher on Linux (Prio 4). The hang at "starting up" was our own bug, on Windows too: the game's frame timer could lose its signal when the PC was busy at that moment. Under Wine, four starts at once: 36 of 36 hung before, 0 of 44 after |
+
+## Prio 4: RecompLauncher (owner, 2026-12-27)
+
+| What | State | Notes |
+|---|---|---|
+| RecompLauncher on Linux | released | its catalog offered our Linux file since v1.4.0, but recomplauncher.json named the Windows program only. Now it is in the AppImage and names it. Tested with the real RecompLauncher 0.95 Beta 3 here, offline: adding the AppImage, its own check of the file (no errors), Easy Setup with a full PAL image, an NTSC-U image and a PAL folder, Play to the race briefing, settings from its page, Big Picture mode, a wrong disc's message. Everything written is in `recompdata` |
+| Straight into the game | released | no launcher in between; the settings the game gets are the same as from launcher.exe's normal Play (compared on Windows). A disc image can be picked on Windows too: RecompLauncher unpacks it |
+| Not tested | | the real RecompLauncher on Windows (its start was imitated), its Flatpak, a download from its catalog, a Steam Deck |
 
 ## Needs a real Linux machine
 
@@ -71,6 +79,7 @@ The AppImage (`dist/SSX3-recomp-x86_64.AppImage`):
 4. Suspend and resume, frame rate; save, restart, load.
 5. `--play` with no game chosen yet: can the launcher be used by trackpad or touch?
 6. #46: ask for the Proton version and a log.
+7. RecompLauncher: install SSX3-recomp from its catalog, pick the disc, Play, also from Big Picture mode.
 
 Frame rates above 60 and 5.1 sound do not exist on Linux: they use Direct3D and XAudio2.
 
@@ -110,3 +119,7 @@ Frame rates above 60 and 5.1 sound do not exist on Linux: they use Direct3D and 
 - 2026-12-27: #34, #37, #39, #44 and #12 tested together on both discs and released as v1.4.0,
   for the first time with a Linux file. A crash inside the crash report no longer repeats.
   Still open: #46 (the hang under Wine) and #38 (for the owner).
+- 2026-12-27: the start-up hang (#46) fixed and merged; the owner added Prio 4, RecompLauncher
+  on Linux and straight into the game. Tested together on both discs and released as v1.5.0.
+  This time the monitors were awake: 60.0 / 120.0 / 240.1 images a second on the screen (PAL),
+  119.7 at 120 (NTSC-U), no sound underruns.
