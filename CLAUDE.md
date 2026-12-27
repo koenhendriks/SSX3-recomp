@@ -1485,6 +1485,18 @@ All env defaults are set in `src/main.c` only when unset, so a run can override 
   the x87 dispatcher stack imbalance (ctrandisp1/trandisp1 tails); the ABI
   check not flagging esp returning too *high*.
 
+## Achievements (2026-12-27)
+
+docs/ACHIEVEMENTS.md has the list, the states, the rules and the log; achievements/ssx3-recomp.json is the
+list itself (compiled in, cmake/ach_list.cmake). src/achievements.c keeps, shows and sends; ach_medals.c,
+ach_tricks.c and ach_world.c only read the game's memory, from ssx3_AchFrame (sub_001AD870, 240 a second:
+use time, not counts).
+- Cheats give none, now or later from the save (ssx3_AchCheat, marks). A NEW cheat or test tool must call
+  ssx3_AchCheat. Scripted input counts as one: RECOMP_ACH_ALLOW_CHEATS='1' in live.ps1 -Env to see unlocks
+  (nothing is kept then, marks neither: only with fixture saves).
+- An environment variable the program sets for itself before run_other_build is inherited by the other
+  disc's program (RECOMP_POKE was: NTSC-U counted every session as a cheat).
+
 ## Gotchas
 
 - Hand-written C must use `g_eax`/`g_esp`/... via `#include "recomp/gen/recomp_types.h"`;
