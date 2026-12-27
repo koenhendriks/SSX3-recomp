@@ -166,7 +166,7 @@ extern void xbe_entry_point(void);
 /* Exit codes with a message for the player in recomplauncher.json
  * ("exit_codes"); a plain 1 stays "it failed". */
 #define SSX3_EXIT_NO_XBE     2
-#define SSX3_EXIT_WRONG_DISC 3
+#define SSX3_EXIT_WRONG_DISC 20     /* not 3, 5 or 9: a crash can end with those */
 
 static int under_recomplauncher(void)
 {
@@ -1361,6 +1361,13 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     /*   RECOMP_WIDESCREEN: 16:9 in game (wider camera, 1920x1080 at
      *   RECOMP_RES=1080), menus pillarboxed 4:3. =0 for the original 4:3. */
     if (!getenv("RECOMP_WIDESCREEN"))    _putenv_s("RECOMP_WIDESCREEN", "auto");
+    /*   RECOMP_FULLSCREEN: on when RecompLauncher's Big Picture mode (a couch,
+     *   a Steam Deck) starts the game, unless the player chose. */
+    if (!getenv("RECOMP_FULLSCREEN")) {
+        const char *mode = getenv("RECOMPLAUNCHER_MODE");
+        if (mode && !strcmp(mode, "bigpicture"))
+            _putenv_s("RECOMP_FULLSCREEN", "1");
+    }
     {
         /* RECOMP_WIDESCREEN -> RECOMP_ASPECT (width / height), which the
          * camera wrapper, the renderer and the window read: "auto" = the

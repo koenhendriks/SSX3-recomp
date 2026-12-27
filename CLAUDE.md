@@ -1117,7 +1117,8 @@ All env defaults are set in `src/main.c` only when unset, so a run can override 
   copied to the top of the release zip by tools\package.ps1; schema
   https://recomplauncher.com/schema/recomplauncher.json, guide
   https://recomplauncher.com/sdk) lets RecompLauncher set the game up from
-  the player's folder (default.xbe + data\) and start ssx3_recomp.exe
+  the player's folder (default.xbe + data\) or disc image (it unpacks the
+  .iso itself: "extract", into <install>/game-files) and start ssx3_recomp.exe
   directly: RECOMP_GAME_DIR = the player's folder, RECOMP_SAVE_DIR /
   RECOMP_SYSTEM_DIR under {data} (= <install>\recompdata, also passed as
   RECOMPLAUNCHER_DATA, where main.c then puts logs\), keys.ini and mods\
@@ -1125,6 +1126,17 @@ All env defaults are set in `src/main.c` only when unset, so a run can override 
   `RECOMP_<NAME>=<value>` arguments (main.c args_to_env). launcher.exe skips
   its update check when RECOMPLAUNCHER is set. Keep the file's settings in
   step with launcher.c when one is added or renamed.
+  LINUX (2026-12-27): it unpacks the AppImage (no APPIMAGE variable) and starts
+  AppRun with the same env and arguments. With RECOMPLAUNCHER_DATA and
+  RECOMP_GAME_DIR set, AppRun adds --play, and launcher_sdl.c (s_managed) then
+  shows no window, leaves launcher.ini alone, sets no settings (so the game's
+  own defaults, those of launcher.exe's simple window) and passes the arguments
+  on. Without a game folder (Skip Easy Setup) the launcher opens, with its data
+  in RECOMPLAUNCHER_DATA. Exit codes with a message: 2, 20 (was 3: a crash can
+  end with 3, 5 or 9), 21 (Linux, no Vulkan loader). Check a change with their
+  schema (docs/ in github.com/elripalda/RecompLauncher) and the real launcher:
+  its docs/TEST-CONTROL.md; commands add_any (path of the AppImage), dev_check,
+  setup_copy, set_game_setting, play; works offline under Xvfb.
 - PLAYER REPORTS (2026-12-13, the owner's export of 7 RecompLauncher /
   website reports, v0.2.7-v0.2.11; kept outside the repo, C:\Code\Xbox\reports):
   * 4 of 6 "won't run" were the NTSC-U disc with the PAL download: before
@@ -1134,7 +1146,7 @@ All env defaults are set in `src/main.c` only when unset, so a run can override 
     ready, Path init, "shutting down", nothing else). PAL default.xbe:
     3,428,352 bytes, cert version 2, entry 0x00181AD2; NTSC-U: 3,235,840,
     version 1, entry 0x00181A22 -- same title id. Now: the exe and launcher
-    name the version found, and the exe exits with 3 (2 = default.xbe
+    name the version found, and the exe exits with 20 (3 until v1.4.0; 2 = default.xbe
     unreadable), which recomplauncher.json "exit_codes" turns into a message
     (no MessageBox under RecompLauncher).
   * RecompLauncher attaches "the newest .log" of folders.logs to a report;

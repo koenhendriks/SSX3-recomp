@@ -61,18 +61,21 @@ Arch, Fedora and Ubuntu with software graphics so far, not yet on a Steam Deck.
 
 ### With RecompLauncher
 
-The release carries a [`recomplauncher.json`](recomplauncher.json), so
+Both downloads (the Windows zip and the Linux AppImage) carry a
+[`recomplauncher.json`](recomplauncher.json), so
 [RecompLauncher](https://recomplauncher.com/game/ssx3-recomp) can install and
-update the game, set it up from your copy and back up your saves. Install
-SSX3-recomp there, pick the folder with your `default.xbe` and `data\` (SSX 3,
-PAL for the best experience; NTSC-U is in beta) in its Easy Setup, and press Play: it starts `ssx3_recomp.exe` directly,
-with the settings from the game's page (the same ones as `launcher.exe`, passed
-as `RECOMP_<NAME>=<value>` arguments). F1 in game still changes them while you
-play.
+update the game, set it up from your copy and back up your saves, on Windows and
+on Linux. Install SSX3-recomp there, pick your SSX 3 in its Easy Setup (the disc
+image, `.iso`, or the folder with `default.xbe` and `data`; PAL for the best
+experience, NTSC-U is in beta), and press Play. The game starts at once, without
+its own launcher in between, on the stable defaults of that launcher's normal
+window. The settings on the game's page change them (passed as
+`RECOMP_<NAME>=<value>` arguments), and so does F1 in game while you play. From
+Big Picture mode the game starts in full screen.
 
 Under RecompLauncher everything the game writes goes in the install's
-`recompdata\` folder: saves in `recompdata\saves\UDATA`, the emulated hard
-disk in `recompdata\system`, logs in `recompdata\logs` (the Saves and Logs
+`recompdata` folder: saves in `recompdata/saves/UDATA`, the emulated hard
+disk in `recompdata/system`, logs in `recompdata/logs` (the Saves and Logs
 buttons open them). A report sent from RecompLauncher carries the session's log
 (see "Logs" under [Play](#play)). The Windows release has a
 program for each disc version: `ssx3_recomp.exe` (PAL) hands over to
@@ -81,9 +84,10 @@ was started. Any other copy is refused with a message. Saves from `launcher.exe`
 ([where they are](#where-your-saves-are)) are not moved: copy the `UDATA` folder
 into the Saves folder once. Controls (`keys.ini`, set in `launcher.exe`'s
 Controls window) and asset mods (`mods\`, Open Mods Folder) are read from the
-install folder. With RecompLauncher's Skip Easy Setup, pick `launcher.exe` as
-the game executable. `launcher.exe` makes no update check when RecompLauncher
-starts it.
+install folder; on Linux a `keys.ini` in `recompdata` works too, beside the
+example that is put there. With RecompLauncher's Skip Easy Setup, pick
+`launcher.exe` as the game executable (on Linux Play then opens the launcher by
+itself). `launcher.exe` makes no update check when RecompLauncher starts it.
 
 ## What works
 

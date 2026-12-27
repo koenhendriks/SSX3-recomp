@@ -25,6 +25,7 @@ first="$(find "$HERE/hd-textures" -name '*.dds' -print -quit)"
 rm -rf "$APP" && mkdir -p "$APP/usr/share/doc/ssx3-recomp" "$APP/usr/hd-textures"
 install -m 755 "$TOOLS/AppRun" "$APP/AppRun"
 cp "$TOOLS/ssx3-recomp.desktop" "$TOOLS/ssx3-recomp.svg" "$APP/"
+cp "$HERE/recomplauncher.json" "$APP/"              # RecompLauncher reads it at the image's root
 ln -s ssx3-recomp.svg "$APP/.DirIcon"
 cp -r "$HERE/build-portable/bin" "$HERE/build-portable/lib" "$APP/usr/"
 cp "$HERE/keys.example.ini" "$APP/usr/bin/"         # the launcher copies it into the data folder
