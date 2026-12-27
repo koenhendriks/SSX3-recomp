@@ -27,12 +27,12 @@ Four reports, all for v1.0.0.
 | Report | Finding | State | Notes |
 |---|---|---|---|
 | #169066 | Flicker above 60 FPS | fixed in v1.1.0 | the terrain pairing fix, #50 |
-| #169066 | Freezes of 2 s, 6.5 s and 2 s (start-up, entering a race, race start) on a fast PC; the player did not mention them | merged | the first start of a new version compiled the big shaders on the drawing thread; now ahead of time on worker threads. Worst frame on an empty shader cache 517 -> 21 ms at 60, 2525 -> 25 ms at 240. Not tested on AMD/Intel or slow CPUs |
+| #169066 | Freezes of 2 s, 6.5 s and 2 s (start-up, entering a race, race start) on a fast PC; the player did not mention them | released | the first start of a new version compiled the big shaders on the drawing thread; now ahead of time on worker threads. Worst frame on an empty shader cache 517 -> 21 ms at 60, 2525 -> 25 ms at 240. Not tested on AMD/Intel or slow CPUs |
 | #224344 | Flicker above 60 FPS | fixed in v1.1.0 | #50 |
-| #201365 | Riders and course glitching at the race start, frame rate slowing to a crawl; laptop, GTX 1050 | merged | settings nobody chose now fit the PC (resolution, MSAA, draw distance); a full graphics card falls back to system memory instead of white riders. The player's own cause is unproven: no usable log |
-| (found) | Crash about 2 s after a start, or a pad and keyboard dead for the session, when the PC is busy at that moment | merged | the game cancelled its 50 ms pad query while our answer was on its way; forced: 12 of 12 crashed before, 0 of 12 after. The crash report could hang the game too (6 of 16), now written by a second process |
+| #201365 | Riders and course glitching at the race start, frame rate slowing to a crawl; laptop, GTX 1050 | released | settings nobody chose now fit the PC (resolution, MSAA, draw distance); a full graphics card falls back to system memory instead of white riders. The player's own cause is unproven: no usable log |
+| (found) | Crash about 2 s after a start, or a pad and keyboard dead for the session, when the PC is busy at that moment | released | the game cancelled its 50 ms pad query while our answer was on its way; forced: 12 of 12 crashed before, 0 of 12 after. The crash report could hang the game too (6 of 16), now written by a second process |
 | #209936 | Plays great, no remarks | not a bug | |
-| (all) | Two of three logs were only the toolkit's small side log | merged | every player start writes the session log to logs\ and a copy beside the program; no separate side log any more; the home folder is written as %USERPROFILE%. Not tested with the real RecompLauncher |
+| (all) | Two of three logs were only the toolkit's small side log | released | every player start writes the session log to logs\ and a copy beside the program; no separate side log any more; the home folder is written as %USERPROFILE%. Not tested with the real RecompLauncher |
 
 ## Prio 3: the other open issues
 
@@ -72,3 +72,7 @@ Nothing yet.
 - 2026-12-27: freeze fix merged locally. Seen, not looked into: 240 with "legacy" pacing shows
   180 images a second (also before).
 - 2026-12-27: weak-PC defaults and the start-up crash merged locally; all of Prio 2 in main.
+- 2026-12-27: Prio 2 complete, tested together on both discs, released as v1.3.0. The monitors
+  slept during the last frame rate runs (v1.2.0 showed the same 4-5 images a second then), so
+  120 and 240 were checked by what the renderer produced (60 + 180 images a second), not on a
+  screen: worth one look on an awake one.
