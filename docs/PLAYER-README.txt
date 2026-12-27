@@ -63,9 +63,25 @@ HD textures
   matching textures from it; the "HD textures" box in the launcher turns
   them off.
 
-Saves are written next to the game files (UDATA). Logs go to a logs
-folder next to the game folder; "Open logs" in the launcher (under "Show
-advanced") shows them.
+Where are my saves?
+  In a folder named UDATA in %LOCALAPPDATA%\xboxrecomp (paste that in the
+  address bar of a folder window). Every new version finds them there, also
+  when you unzip it into a new folder. If you played v0.2.8 or older they are
+  in your game folder, beside default.xbe, and stay in use there.
+  With RecompLauncher they are in recompdata\saves (its Saves button).
+
+  To keep everything in this folder instead: make a new folder named
+  "portable" beside launcher.exe. The next start copies your saves into it;
+  the old ones stay where they were. After that:
+  - New version unzipped over this one: nothing to do.
+  - New version in a new folder: copy the "portable" folder to it before you
+    play, or it will use the saves in the normal place, without what you
+    played since. You can leave out its Partition*.img files: they are empty
+    but become 5 GB in a copy, and the game makes new ones.
+  - Only where files can be written: not in Program Files.
+
+  Logs go to a logs folder next to the game folder (in "portable" if you made
+  that); "Open logs" in the launcher (under "Show advanced") shows them.
 
 Smoothness and variable refresh
   The game runs at 60 frames a second, and "Frame pacing: Auto" (the

@@ -63,8 +63,8 @@ buttons open them). A report sent from RecompLauncher carries the session's log
 (see "Logs" under [Play](#play)). The Windows release has a
 program for each disc version: `ssx3_recomp.exe` (PAL) hands over to
 `ssx3_recomp_ntsc.exe` when the files are the NTSC-U disc's, however the game
-was started. Any other copy is refused with a message. Saves from `launcher.exe` (`%LOCALAPPDATA%\xboxrecomp\UDATA`,
-or `game\UDATA` from older versions) are not moved: copy the `UDATA` folder
+was started. Any other copy is refused with a message. Saves from `launcher.exe`
+([where they are](#where-your-saves-are)) are not moved: copy the `UDATA` folder
 into the Saves folder once. Controls (`keys.ini`, set in `launcher.exe`'s
 Controls window) and asset mods (`mods\`, Open Mods Folder) are read from the
 install folder. With RecompLauncher's Skip Easy Setup, pick `launcher.exe` as
@@ -76,7 +76,7 @@ starts it.
 - **The whole game.** Boot, menus, every Race and Freestyle event on all
   three peaks, Conquer the Mountain (free-roam, lodges, transport), and
   2-player split-screen with two controllers.
-- **Saving and loading** to a hard-disk save in `game\UDATA`.
+- **Saving and loading** to a hard-disk save ([where it is](#where-your-saves-are)).
 - **60 FPS.** The game's vertex programs and pixel combiners run on the GPU.
   A 2-hour automated soak test passed with no crash, and 48 of 48 parallel
   boots reached a race.
@@ -276,7 +276,8 @@ on through every event until pressed again (`RECOMP_BOOST_CHEAT=1` /
 included; two controllers enable Multi Play.
 
 **Logs.** Each run's log is kept as `logs\ssx3_<time>.log` beside the game
-folder (the last 20; `logs\latest.txt` names the newest), with a copy of the
+folder, or in the [`portable`](#where-your-saves-are) folder on Windows (the
+last 20; `logs\latest.txt` names the newest), with a copy of the
 newest beside the program (`ssx3_recomp.log`). Your home folder is written as
 `%USERPROFILE%` in it. At the default level it reads as the session's story --
 settings, menus, events with results and frame rate, saves, money spent,
@@ -292,6 +293,37 @@ Bluetooth. The Xbox Wireless Adapter needs the
 [xone](https://github.com/dlundqvist/xone) driver (Arch:
 `yay -S xone-dkms xone-dongle-firmware`). Started from the launcher without
 a terminal, the log goes to `logs/` beside the game folder.
+
+### Where your saves are
+
+Your saves are a folder named `UDATA`, in the first of these that has it:
+
+1. `%LOCALAPPDATA%\xboxrecomp` (Linux: `~/.local/share/xboxrecomp`). New saves
+   go here. It is outside the program's folder on purpose: every new version
+   finds them, also one you unzip into a new folder. The `Partition*.img`
+   files there are the emulated hard disk; they look big but take almost no
+   space, and the game makes new ones when they are gone.
+2. Your game folder (beside `default.xbe`), if you played v0.2.8 or older.
+
+RecompLauncher keeps them in the install's `recompdata\saves` instead.
+
+**Everything in one folder.** To keep saves, emulated hard disk and (on
+Windows) logs with the program instead, make a folder named `portable` beside `launcher.exe`. The
+next start copies the saves you have into it, once; the old ones stay where
+they were. From then on:
+
+- Unzipping a new version over the old one changes nothing.
+- For a new version in a new folder, copy the `portable` folder to it before
+  you play (without the `Partition*.img` files, which a copy makes really
+  big). Otherwise that version uses the saves in the normal place, without
+  what you played since.
+- If the folder cannot be written (in Program Files, for example), the normal
+  place is used and the log says so.
+- To go back, copy `portable\UDATA` to the normal place and remove the folder.
+
+The graphics driver keeps its shader cache in its own folders either way.
+`RECOMP_SYSTEM_DIR` (hard disk, and saves) and `RECOMP_SAVE_DIR` (saves only)
+name other folders and go before all of this.
 
 ## Build
 
@@ -345,7 +377,7 @@ The toolkit is pinned at v0.18.0, with this project's fixes in
 Scripted runs are silent, ignore a real controller, render at 640x480 in
 4:3, and each gets its own copy of a save fixture, so your saves are never
 touched and the PC stays usable while they run. The fixture is
-`work\saves\unlocked\` (not in git): copy your `game\UDATA` there,
+`work\saves\unlocked\` (not in git): copy your `UDATA` there,
 ideally from a save with every peak unlocked; without it runs start with
 no save. Run these from the repo root on Windows:
 

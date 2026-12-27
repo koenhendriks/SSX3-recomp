@@ -104,7 +104,9 @@ What makes it work on POSIX:
 - Guest memory reserved at 0x100000000000 so the 0xFD000000+ apertures fit.
 - Case-insensitive path resolution (`fix_path_case`). Partition images like on
   Windows: `Partition0.img` with the table and sparse `Partition1-5.img` in the
-  system dir (`~/.local/share/xboxrecomp`, or `RECOMP_SYSTEM_DIR`). The bare
+  system dir (`RECOMP_SYSTEM_DIR`, else a folder `portable` that you made beside
+  the program or beside its `bin/`, else `~/.local/share/xboxrecomp`; the saves
+  are in it too, README "Where your saves are"). The bare
   device name opens the image, which XAPI formats as the cache drive at boot.
   With a trailing separator it opens the rules-table directory (the E: mount).
   Without the images the cache format failed (partition length 0) and the title
