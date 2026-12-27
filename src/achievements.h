@@ -11,6 +11,7 @@ void ssx3_AchEvent(const char *name);           /* earned just now, by player 1;
 void ssx3_AchEventEarlier(const char *name);    /* a loaded save already had it */
 int  ssx3_AchHas(const char *name);             /* already unlocked: no need to look any more */
 void ssx3_AchCasual(const char *reason);        /* a cheat or test tool was used ("boost_cheat"...) */
+int  ssx3_AchCheated(void);                     /* stub until ach-core's is merged */
 
 void ssx3_AchFrame(void);                       /* once per app step (sub_001AD870) */
 
