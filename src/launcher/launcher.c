@@ -605,13 +605,16 @@ static void play(void)
 
 static void open_logs(void)
 {
-    /* The game writes its log to logs\ in RecompLauncher's data folder or
-     * beside the game folder (main.c session_log_open). */
-    char dir[MAX_PATH], logs[MAX_PATH], *slash;
+    /* The game writes its log to logs\ in RecompLauncher's data folder, the
+     * portable folder or beside the game folder (main.c session_log_open). */
+    char dir[MAX_PATH], logs[MAX_PATH], port[MAX_PATH + 16], *slash;
     const char *rl = getenv("RECOMPLAUNCHER_DATA");
     GetDlgItemTextA(s_wnd, ID_PATH, dir, sizeof dir);
+    snprintf(port, sizeof port, "%s\\portable", s_dir);
     if (rl && *rl) {
         GetFullPathNameA(rl, sizeof logs, logs, NULL);
+    } else if (dir_exists(port)) {
+        snprintf(logs, sizeof logs, "%s", port);
     } else {
         GetFullPathNameA(*dir ? dir : s_dir, sizeof logs, logs, NULL);
         if (*dir && (slash = strrchr(logs, '\\')) != NULL)

@@ -54,7 +54,8 @@ to a player report, so this session's log is a `.log` in both places:
 | RecompLauncher, the exe directly | a file or a pipe it captures | the same two files, and all of it in the captured output |
 | a script (`play.bat`, `tools\*.ps1`), no RecompLauncher | a file of the script | only there; `tools\archive_logs.ps1` keeps the older ones |
 
-`logs\` is in `RECOMPLAUNCHER_DATA` when that is set, else beside the game
+`logs\` is in `RECOMPLAUNCHER_DATA` when that is set, else in the player's
+`portable` folder beside the program (src/portable.c), else beside the game
 folder (beside the program when no game was found): the newest 20 sessions,
 10 crash dumps and 30 marks kept, `latest.txt` names the current log; the
 launcher's "Open logs" selects it. `ssx3_recomp.log` holds the last session

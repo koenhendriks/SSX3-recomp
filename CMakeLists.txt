@@ -88,6 +88,7 @@ set(GAME_SOURCES
     src/log.c
     src/journal.c
     src/mark.c
+    src/portable.c
     src/live.c
     src/settings_menu.c
     src/autopilot.c

@@ -38,14 +38,14 @@ Four reports, all for v1.0.0.
 
 | Issue | What | State | Notes |
 |---|---|---|---|
-| #12 | Linux does not build | todo | |
-| #32 | Crash at launch | todo | |
-| #34 | Move the AppData folder into the launcher's folder | todo | |
-| #37 | Linux AppImage | todo | |
-| #38 | Offer to join forces | todo | not a bug; for the owner |
-| #39 | Options do not load at start | todo | |
-| #44 | Build fails at GetModuleFileNameA | todo | |
-| #46 | Steam Deck | todo | |
+| #12 | Linux does not build | in progress | agent p3-linux |
+| #32 | Crash at launch | fixed earlier | both logs: v0.2.7, the PAL-only program, started on the NTSC-U disc; that disc has its own program since v1.0.0. The third report (missing Vulkan function) was fixed in v0.2.10, confirmed by that player |
+| #34 | Keep everything in the launcher's folder | merged | opt-in: a folder named `portable` beside the program holds saves, emulated disk and logs; the first start copies the saves over, once. Not the default: a player who unzips each version into a new folder would see older saves again. "Project Avalanche" is another project's folder (a port of SSX 2012). Not tested: the changed Open logs button, the NTSC-U program |
+| #37 | Linux AppImage | in progress | agent p3-appimage |
+| #38 | Offer to join forces | for the owner | a question, not a bug: only the owner can answer it |
+| #39 | Options do not load at start | in progress | agent p3-options |
+| #44 | Build fails at GetModuleFileNameA | in progress | agent p3-linux |
+| #46 | Steam Deck | in progress | agent p3-appimage |
 
 ## Needs a real Linux machine
 
@@ -76,3 +76,8 @@ Nothing yet.
   slept during the last frame rate runs (v1.2.0 showed the same 4-5 images a second then), so
   120 and 240 were checked by what the renderer produced (60 + 180 images a second), not on a
   screen: worth one look on an awake one.
+- 2026-12-27: Prio 3 started with four agents. Installed in this Ubuntu for it: the documented
+  Linux build packages, clang, podman, xvfb, vulkan-tools, zenity. It has software Vulkan only:
+  Linux runs prove behaviour here, not speed.
+- 2026-12-27: #34 merged locally. Found with it: since v0.2.9 new saves go to the AppData
+  folder, not the game folder as both readmes said; corrected.

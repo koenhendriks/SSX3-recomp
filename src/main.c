@@ -1044,8 +1044,9 @@ static void remove_old_kernel_log(const char *dir)
  * newest .log of the manifest's logs folder ({data}\logs) or of the
  * program's folder, so the log is a .log in both, however the game was
  * started:
- *   logs\ssx3_<time>.log   in RECOMPLAUNCHER_DATA, else beside the game
- *                          folder (beside the program when there is none);
+ *   logs\ssx3_<time>.log   in RECOMPLAUNCHER_DATA, else in the portable
+ *                          folder (portable.c), else beside the game folder
+ *                          (beside the program when there is none);
  *                          latest.txt names it
  *   ssx3_recomp.log        beside the program: a copy, this session's only
  * and what the parent program captures (a pipe, or RecompLauncher's file)
@@ -1054,6 +1055,7 @@ static void remove_old_kernel_log(const char *dir)
  * no files here: its log is where it was sent. */
 static void session_log_open(const char *game_dir)
 {
+    extern int ssx3_PortableUsable(void);
     HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
     DWORD type = h && h != INVALID_HANDLE_VALUE ? GetFileType(h) : FILE_TYPE_UNKNOWN, mode;
     const char *rl = getenv("RECOMPLAUNCHER_DATA");
@@ -1078,6 +1080,8 @@ static void session_log_open(const char *game_dir)
                 *p = c;
             }
         CreateDirectoryA(base, NULL);
+    } else if (ssx3_PortableUsable()) {
+        snprintf(base, sizeof base, "%s\\portable", prog);
     } else if (game_dir) {
         GetFullPathNameA(game_dir, sizeof base, base, NULL);
         if ((slash = strrchr(base, '\\')) != NULL)
@@ -1565,14 +1569,17 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     /* Step 4: Set game directory for file I/O path translation */
     {
         extern void xbox_path_init(const char *game_dir, const char *save_dir);
+        extern const char *ssx3_PortableSystemDir(const char *game_dir);
         /* RECOMP_SYSTEM_DIR: where the emulated hard disk's partition
-         * images and cache live (default %LOCALAPPDATA%\xboxrecomp). Scripted
-         * runs get their own (live.ps1): eight instances booting at once
+         * images and cache, and without RECOMP_SAVE_DIR the saves, live
+         * (default %LOCALAPPDATA%\xboxrecomp, or the player's "portable"
+         * folder beside the program: portable.c). Scripted runs get their
+         * own (live.ps1): eight instances booting at once
          * shared one Partition5.img, and the one that lost the open quit to
          * the dashboard at boot. */
         {
             const char *sys = getenv("RECOMP_SYSTEM_DIR");
-            xbox_path_init(s_game_dir, sys && *sys ? sys : NULL);
+            xbox_path_init(s_game_dir, sys && *sys ? sys : ssx3_PortableSystemDir(s_game_dir));
         }
         /* Asset mods: read by xbox_path_init (mods/load-order.txt, docs/MODS.md). */
         {
