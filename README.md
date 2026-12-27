@@ -201,6 +201,7 @@ why, the F1 menu shows it, and a setting you choose is never changed.
 | `RECOMP_MENU_STRETCH` | `0` | `1` = menus fill the screen in widescreen: the 4:3 menus, loading screens, movies, station prompts and pause menu are stretched over the whole width instead of black bars at the sides (the riders in the menus keep their proportions; races do not change). Also in the F1 menu |
 | `RECOMP_SHADOW_RES` | `4` | rider shadow maps drawn on the GPU at this times 128x128 (`1`, `4`, `8`; `0` = the old software path) |
 | `RECOMP_FAST_BOOT` | `4` | the title's intro wait and the "Checking hard disk" screen run this many times faster (`0` = off); boot to the main menu ~4.6 s instead of ~12.7 s |
+| `RECOMP_LOAD_OPTIONS` | `1` | the newest saved options (settings and all high scores) are loaded at start, as on the PlayStation 2; `0` = only by hand in Options, Save/Load, as on the Xbox |
 | `RECOMP_AUDIO_CHANNELS` | `2` | `6` = 5.1 surround output (the game mixes front, centre and rear speakers; Windows); stereo uses a proper downmix |
 | `RECOMP_MSAA` | automatic: `4` | anti-aliasing: `0` off, `2`, `4`, `8` samples (as far as the GPU goes); cut-out edges (trees, fences) are smoothed too |
 | `RECOMP_AUTO_QUALITY` | `1` | `0` = the defaults on a slow PC too |

@@ -783,6 +783,11 @@ All env defaults are set in `src/main.c` only when unset, so a run can override 
   Saves: `RECOMP_SAVE_DIR=<dir>` (toolkit) moves UDATA/TDATA out of game\;
   live.ps1 gives every scripted run a fresh copy of work\saves\<-Save>
   (default "unlocked": every peak unlocked by cheat; "none", "user").
+- OPTIONS SAVE AT START (2026-12-27, issue #39): the options file (settings
+  and all high scores) is loaded in the "Checking hard disk" screen, before
+  the rider: the game's own routine for it (sub_0008CDE0) had no caller.
+  Wrapper on sub_0008D120, `RECOMP_LOAD_OPTIONS=0` = off; look for `[SAVE]`
+  in the log. The console's language stays; a damaged file is skipped.
 - LINES AND POINTS (2026-10-15): SSX 3 draws trails and rail lights as line
   strips and snow spray / fireworks as point sprites; the Vulkan backend now
   draws both (topology in the pipeline key; xemu's point rules). The

@@ -820,6 +820,164 @@ void sub_000E1B90(void)
 }
 
 /*
+ * The "Options" save is loaded at start (RECOMP_LOAD_OPTIONS, default on;
+ * issue #39). It holds the game's options and every high score. The Xbox
+ * game's "Checking hard disk" screen (vtable 0028B428, shown once, between
+ * the title and the main menu) looks for options, rider and replay saves and
+ * then loads the newest rider save only: sub_0008CDE0, which loads the
+ * options the same way and goes on with the rider (sub_0008D170, step
+ * [0x3684AC] = 4), is still in the program, but nothing calls it. Until the
+ * player loaded them by hand the records were the disc's, and saving options
+ * wrote those over the player's own. sub_0008D120 (the screen's "looking is
+ * done") calls it here.
+ *
+ * screen+0x4C8: what the hard disk lacks, bit 0 rider, 1 options, 2 replay.
+ * The game lists at most 6 saves of a kind, the newest first, and loads the
+ * first. [0x36950C] = the save manager; +0xFF4 its card object: the listed
+ * saves from +0x34C, 0x414 bytes each (+0 used, +0x105 folder).
+ */
+#define SAVE_SCREEN_VA   VA(0x003684A8)     /* the hard disk screen */
+#define SAVE_STEP_VA     VA(0x003684AC)
+#define SAVE_POPUP_VA    VA(0x00368418)     /* the save screen that is up */
+#define SAVE_MANAGER_VA  VA(0x0036950C)
+#define OPTIONS_VA       VA(0x00367FBC)     /* the game's options, two dwords */
+#define OPTIONS_LANGUAGE 0x01C00000u        /* in the first: the console's language */
+#define OPTIONS_CRC_SEED 0xFBEAu
+extern void sub_0008D120_gen(void);
+extern void sub_00054C60_gen(void);
+extern void sub_00078D50_gen(void);
+extern void sub_00076B90_gen(void);
+extern void sub_0008CDE0(void);
+extern void sub_000DAD70(void);
+extern void sub_000DC760(void);
+extern void sub_00079420(void);
+extern void sub_00054C40(void);
+extern void sub_0017B1A0(void);
+static int s_options_loading;               /* our load is under way */
+static uint8_t s_options_quiet;
+
+static int options_at_start(void)
+{
+    return s_options_loading && MEM32(SAVE_POPUP_VA) == MEM32(SAVE_SCREEN_VA) && MEM32(SAVE_STEP_VA) == 4;
+}
+
+static int options_saves(char dir[16])      /* how many are listed; the first's folder */
+{
+    uint32_t card = MEM32(MEM32(SAVE_MANAGER_VA) + 0xFF4), i;
+    int n = 0;
+    for (i = 0; i < 6; i++)
+        n += MEM8(card + 0x34C + i * 0x414) != 0;
+    for (i = 0; i < 15 && MEM8(card + 0x34C + 0x105 + i); i++)
+        dir[i] = (char)MEM8(card + 0x34C + 0x105 + i);
+    dir[i] = 0;
+    return n;
+}
+
+void sub_0008D120(void)
+{
+    static int done;
+    uint32_t scr = g_ecx, mgr = MEM32(SAVE_MANAGER_VA);
+    const char *e = getenv("RECOMP_LOAD_OPTIONS");
+    if (done || (e && e[0] == '0') || (MEM8(scr + 0x4C8) & 2)) {
+        if (!done && !(e && e[0] == '0'))
+            log_msg(LOG_INFO, "SAVE", "no options save to load at start");
+        done = 1;
+        sub_0008D120_gen();
+        return;
+    }
+    done = 1;
+    s_options_loading = 1;
+    /* as the generated body does before it loads the rider: hard disk, no error */
+    ST8(scr + 0x4C4, 1);
+    g_ecx = mgr;
+    PUSH32(g_esp, 0);
+    PUSH32(g_esp, 0);
+    sub_000DAD70();
+    g_ecx = mgr;
+    PUSH32(g_esp, 0);
+    sub_000DC760();
+    ST32(mgr + 0xE0, 0);                    /* the first save of the list */
+    sub_0008CDE0();                         /* tail call: our return address is its */
+}
+
+static uint32_t options_crc(uint32_t buf, uint32_t n)
+{
+    PUSH32(g_esp, OPTIONS_CRC_SEED);
+    PUSH32(g_esp, n);
+    PUSH32(g_esp, buf);
+    PUSH32(g_esp, 0);
+    sub_0017B1A0();                         /* cdecl */
+    g_esp += 12;
+    return g_eax & 0xFFFF;
+}
+
+/* The options file's contents (stack: the buffer) checked and applied; al =
+ * good. Loading at start keeps the language the console (the launcher) is set
+ * to now: the file has the one it was saved in. */
+void sub_00054C60(void)
+{
+    uint32_t buf = MEM32(g_esp + 4), self = g_ecx, n;
+    if (!options_at_start()) {
+        sub_00054C60_gen();
+        return;
+    }
+    PUSH32(g_esp, 0);
+    sub_00054C40();                         /* eax = its size, the last dword its checksum */
+    n = g_eax - 4;
+    if (options_crc(buf, n) == MEM32(buf + n)) {
+        ST32(buf, (MEM32(buf) & ~OPTIONS_LANGUAGE) | (MEM32(OPTIONS_VA) & OPTIONS_LANGUAGE));
+        ST32(buf + n, options_crc(buf, n));
+    }
+    g_ecx = self;
+    sub_00054C60_gen();
+    if (g_eax & 0xFF) {
+        char dir[16];
+        int count = options_saves(dir);
+        s_options_loading = 0;
+        s_options_quiet = MEM8(MEM32(SAVE_POPUP_VA) + 0x49B);
+        ST8(MEM32(SAVE_POPUP_VA) + 0x49B, 0);
+        if (count > 1)
+            log_msg(LOG_INFO, "SAVE", "options and high scores loaded at start: save %s, the newest of %d", dir, count);
+        else
+            log_msg(LOG_INFO, "SAVE", "options and high scores loaded at start: save %s", dir);
+    }
+}
+
+/* "File read": checks and applies it (above), then hands the volumes and the
+ * sound mode to the sound system -- but not when the screen loads without
+ * messages (+0x49B), as this one does. Off for the options, then back on. */
+void sub_00078D50(void)
+{
+    uint32_t scr = MEM32(SAVE_POPUP_VA);
+    s_options_quiet = 0;
+    sub_00078D50_gen();
+    if (s_options_quiet)
+        ST8(scr + 0x49B, s_options_quiet);
+}
+
+/* The save manager's "load failed" (unreadable, damaged): the message box
+ * that asks for a button. Not for the options at start: on to the rider save,
+ * as if there were no options (what the box's button does, 0x000791EE). */
+void sub_00076B90(void)
+{
+    uint32_t scr = MEM32(SAVE_POPUP_VA);
+    char dir[16];
+    if (!options_at_start()) {
+        sub_00076B90_gen();
+        return;
+    }
+    s_options_loading = 0;
+    options_saves(dir);
+    log_msg(LOG_WARN, "SAVE", "the options save %s is damaged: started with the default options and records", dir);
+    g_ecx = scr;
+    PUSH32(g_esp, 0);
+    sub_00079420();
+    ST8(MEM32(SAVE_MANAGER_VA) + 0x1000, 1);    /* error seen */
+    ST32(scr + 0x478, 6);                       /* this step is over */
+    g_esp += 4;
+}
+
+/*
  * 30 Hz mode. The app loop (sub_001AD880) renders after every 60 Hz update
  * unless app+0x38 is set; then it renders only once two updates have run --
  * exactly 30 FPS, the game logic still at 60. The in-game update

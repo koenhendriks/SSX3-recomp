@@ -152,5 +152,20 @@ hit, data by the operands of matched functions.
 | `0x00371C98` | `0x00342DA8` | path manager object; 29 uses (its fields at +8..+0x14) |
 | `0x003AA570` | `0x00379680` | renderer frame object; 138 uses |
 
+Added 2026-12-27 for loading the options save at start (`RECOMP_LOAD_OPTIONS`), with `match.py`: every function one
+exact hit.
+
+| PAL | NTSC-U | What, and the evidence |
+|---|---|---|
+| `0x0008D120`, `0x0008CDE0` | `0x0008D0C0`, `0x0008CE40` | hard disk screen: looking is done; load the options (nothing calls it); 65 and 239 bytes |
+| `0x00076B90`, `0x00078D50`, `0x00079420` | `0x00077650`, `0x00078DA0`, `0x000793C0` | save screen: load failed; file read; end the message; 144, 458 and 74 bytes |
+| `0x00054C40`, `0x00054C60`, `0x0017B1A0` | `0x00054BE0`, `0x00054C00`, `0x0017B0F0` | options file: size (6 bytes, one hit; 6 uses), check and apply, checksum |
+| `0x000DAD70`, `0x000DC760` | `0x000DACC0`, `0x000DC110` | save manager: device number (13 bytes), select |
+| `0x003684A8`, `0x003684AC`, `0x00368418` | `0x003396F4`, `0x003396F8`, `0x0033969C` | hard disk screen, its step, the save screen that is up; 54, 15 and 138 uses |
+| `0x0036950C`, `0x00367FBC` | `0x0033A63C`, `0x0033925C` | save manager; the options; 5 and 113 uses |
+
+The function that lists the saves (`0x00121750`) differs in NTSC-U; the list's layout, which the override reads, is
+the same (`+0x34C`, 0x414 bytes each, folder at `+0x105`).
+
 Not ported: `scripts/race_loop.sh` and the Windows test scripts in `tools/` still hold PAL vtables and a PAL poke
 address. Use `RECOMP_AUTONAV` on another build.
