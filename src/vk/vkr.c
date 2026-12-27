@@ -31,6 +31,7 @@
  * do not export vkCmdPushDescriptorSet, and a 1.3 driver has only the KHR one. */
 #ifndef VK_VERSION_1_4              /* headers from before it (Ubuntu 24.04, Debian 12): the 1.3 way */
 #define PFN_vkCmdPushDescriptorSet PFN_vkCmdPushDescriptorSetKHR
+#define VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR
 #endif
 static PFN_vkCmdPushDescriptorSet vkr_push_desc;
 #define vkCmdPushDescriptorSet vkr_push_desc
