@@ -355,12 +355,9 @@ static int grade(const char *l, size_t n, int *stamped)
         if (n - i >= tl && !memcmp(l + i, k_tags[k].tag, tl))
             return k_tags[k].level;
     }
-#ifndef _WIN32
-    /* the guest stack in a crash report: part of it, not a [TAG]. (Windows
-     * drops these lines and what follows them below DEBUG.) */
+    /* the guest stack in a crash report: part of it, not a [TAG] */
     if (i > 0 && n - i >= 5 && (!memcmp(l + i, "[esp+", 5) || !memcmp(l + i, "[esi+", 5)))
         return s_prev_level;
-#endif
     if (i < n && l[i] == '[')
         return LOG_DEBUG;
     return i > 0 ? s_prev_level : LOG_DEBUG;
