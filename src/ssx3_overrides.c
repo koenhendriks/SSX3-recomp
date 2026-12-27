@@ -1148,6 +1148,16 @@ void sub_001AD870(void)
     ssx3_AchFrame();
 }
 
+/* Player 1 completed a Big Challenge (thiscall, this+0x24 = its id). For one that was completed before
+ * nothing changes in the player's record, so ach_world.c cannot see it there. Only looked at. */
+extern void sub_00168520_gen(void);
+extern void ssx3_AchChallengeDone(uint32_t id);
+void sub_00168520(void)
+{
+    ssx3_AchChallengeDone(MEM32(g_ecx + 0x24));
+    sub_00168520_gen();
+}
+
 /*
  * RECOMP_ACTION_TRACE=1: EA's action-map queries -- sub_001B1460 (bool:
  * is action N active) and sub_001B1410 (float: action N's value), both
