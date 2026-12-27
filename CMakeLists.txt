@@ -92,6 +92,10 @@ set(GAME_SOURCES
     src/live.c
     src/settings_menu.c
     src/settings_file.c
+    src/achievements.c
+    src/ach_medals.c
+    src/ach_tricks.c
+    src/ach_world.c
     src/autopilot.c
     src/ai_rider.c
     src/hud_place.c

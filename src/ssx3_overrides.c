@@ -9,6 +9,7 @@
  * the way recomp_manual.c does: the registers are thread-local, and a plain
  * `extern uint32_t g_eax` names the TLS template, not the running thread's copy.
  */
+#include "achievements.h"
 #include "log.h"
 #ifdef _WIN32
 #include <windows.h>
@@ -1144,6 +1145,7 @@ void sub_001AD870(void)
     }
     sub_001AD870_gen();
     money_watch();
+    ssx3_AchFrame();
 }
 
 /*
