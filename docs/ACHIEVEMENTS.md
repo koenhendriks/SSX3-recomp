@@ -14,8 +14,8 @@ and only with a list its team has checked. So the game also keeps the unlocks it
 own pop-up when the launcher does not.
 
 Rules: "In one event" means player 1, in a real event (not free ride, unless it says so). The
-detectors only read the game's memory. Cheats and test tools (boost cheat, autopilot, money key, debug
-menu) make a session's unlocks casual. *story* counts for Beaten, *win* finishes the game; Mastered
+detectors only read the game's memory. What is won with the boost cheat,
+the autopilot, the money key or the debug menu never counts, also not later from the save (owner, 2026-12-27). *story* counts for Beaten, *win* finishes the game; Mastered
 needs all but the bonus ones.
 
 States: todo / working / seen (fired in a real run when it should, and not when it should not) /
@@ -115,3 +115,4 @@ read (found in the code and the save, not seen firing) / dropped (why).
   rights" feats, trophies), then checked against the Recomp Achievements docs. Loop started.
 - 2026-12-27: four agents: the core (kept unlocks, pop-up, RecompLauncher), medals and peaks, tricks
   within an event, the mountain and the lodge.
+- 2026-12-27: the owner wants cheats to give no achievements at all: blocked instead of casual.
