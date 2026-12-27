@@ -64,6 +64,17 @@ typedef struct {
 #define VKR_TOPO_LINES     1
 #define VKR_TOPO_POINTS    2
 
+/* The graphics card vkr_create will take (vkr_probe.c): its name, kind and
+ * memory; with max_ms > 0 also its speed, as the ms for a filtered copy of a
+ * 1920x1080 picture (0: not measured), which takes max_ms. 0: no Vulkan. */
+typedef struct {
+    char     name[256];
+    int      discrete, integrated;
+    uint32_t mem_mb;
+    double   copy_ms;
+} VkrProbe;
+int vkr_probe(VkrProbe *out, double max_ms, int say);
+
 /* Headless device (no window). Returns NULL and prints why on failure. */
 VkrContext *vkr_create(void);
 void vkr_destroy(VkrContext *c);

@@ -1341,13 +1341,14 @@ static VkSampler get_sampler(VkrContext *c, uint32_t au, uint32_t av, int linear
     return c->samplers[c->nsamplers++].s;
 }
 
+extern VkPhysicalDevice vkr_pick_device(VkInstance inst, int say);     /* vkr_probe.c */
+
 VkrContext *vkr_create(void)
 {
     VkrContext *c = (VkrContext *)calloc(1, sizeof *c);
     VkApplicationInfo app = {VK_STRUCTURE_TYPE_APPLICATION_INFO};
     VkInstanceCreateInfo ii = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
-    VkPhysicalDevice devs[8];
-    uint32_t n = 8, i, nq = 0;
+    uint32_t i, nq = 0;
     VkQueueFamilyProperties qp[16];
     float prio = 1.0f;
     VkDeviceQueueCreateInfo qi = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
@@ -1369,32 +1370,7 @@ VkrContext *vkr_create(void)
     app.pApplicationName = "ssx3"; app.apiVersion = VK_API_VERSION_1_4;
     ii.pApplicationInfo = &app;
     if (vkCreateInstance(&ii, NULL, &c->inst) != VK_SUCCESS) goto fail;
-    if (vkEnumeratePhysicalDevices(c->inst, &n, devs) < 0 || !n) goto fail;
-    /* A discrete GPU first, then an integrated one, then whatever there is
-     * (llvmpipe). The first real GPU listed used to win: on a laptop with
-     * both that can be the integrated chip. RECOMP_VK_DEVICE=<n> picks the
-     * n-th listed (0-based); each one is logged when there are several. */
-    c->phys = devs[0];
-    {
-        const char *want = getenv("RECOMP_VK_DEVICE");
-        int best = 0, pick = want && *want ? atoi(want) : -1;
-        for (i = 0; i < n; i++) {
-            VkPhysicalDeviceProperties p;
-            int rank;
-            vkGetPhysicalDeviceProperties(devs[i], &p);
-            rank = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 2
-                 : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 1 : 0;
-            if (n > 1)
-                fprintf(stderr, "[VKR] graphics device %u of %u: %s (%s)\n", i, n, p.deviceName,
-                        rank == 2 ? "discrete" : rank == 1 ? "integrated" : "other");
-            if ((int)i == pick)
-                rank = 3;
-            if (rank > best) {
-                best = rank;
-                c->phys = devs[i];
-            }
-        }
-    }
+    if ((c->phys = vkr_pick_device(c->inst, 1)) == VK_NULL_HANDLE) goto fail;
     {
         VkPhysicalDeviceProperties p;
         vkGetPhysicalDeviceProperties(c->phys, &p);
@@ -2011,6 +1987,7 @@ int vkr_set_target(VkrContext *c, uint32_t w, uint32_t h, float zmax)
         log_msg(LOG_WARN, "VKR", "not enough memory on the graphics card for this resolution and "
                 "anti-aliasing: trying %.0f lines, MSAA %s", 480.0f * c->scale,
                 c->samples == VK_SAMPLE_COUNT_1_BIT ? "off" : "on");
+        pipe_prewarm(c);
     }
     return 1;
 }

@@ -1761,9 +1761,9 @@ static void scene_flip(void)
         if (tr < 0) tr = getenv("RECOMP_MBLUR_TRACE") != NULL;
         wpx = fmax(wpx, s_mb_px);
         if (tr && now_ms() - last > 1000.0) {
-            fprintf(stderr, "[MBLUR] speed %.1f/frame (%.0f km/h at 60 Hz), reprojection max %.2f px,"
+            fprintf(stderr, "[MBLUR] speed %.1f/frame (%.0f km/h at 60 Hz), reprojection max %.2f px, of it %.2f blurred,"
                     " pass at draw %u of %u; rider draws sharp %u, blurred %u\n", speed, speed * 60.0 * 0.036,
-                    wpx, s_mb_at_draw, s_draw_total, s_rider_sharp, s_rider_blur);
+                    wpx, sc.shutter, s_mb_at_draw, s_draw_total, s_rider_sharp, s_rider_blur);
             s_rider_sharp = s_rider_blur = 0;
             last = now_ms();
             wpx = 0.0;

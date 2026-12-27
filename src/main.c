@@ -1189,11 +1189,15 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     /*   RECOMP_RES: the Vulkan renderer's internal resolution, 1080 =
      *   1440x1080 (4:3 at full-HD height), shown directly in the window;
      *   the guest still gets 640x480. Scripted runs set 1 (live.ps1). */
-    if (!getenv("RECOMP_RES")) {
+    if (!getenv("RECOMP_RES") || !strcmp(getenv("RECOMP_RES"), "monitor")) {
         /* The primary monitor's height (1080, 1440, 2160...), so fullscreen
-         * is sharp; 1080 if unknown. */
+         * is sharp; 1080 if unknown. Not set at all, auto_quality.c may lower
+         * it (SSX3_RES_AUTO, also seen by the other disc's program);
+         * "monitor" = chosen. */
         int cx = 0, cy = 0;
         char buf[16];
+        if (!getenv("RECOMP_RES"))
+            _putenv_s("SSX3_RES_AUTO", "1");
         host_display_size(&cx, &cy);
         snprintf(buf, sizeof buf, "%d", cy >= 480 ? cy : 1080);
         _putenv_s("RECOMP_RES", buf);
@@ -1394,6 +1398,12 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         return SSX3_EXIT_NO_XBE;
     }
     printf("XBE loaded: %zu bytes\n", xbe_size);
+#ifdef SSX3_AUTO_QUALITY
+    {
+        extern void ssx3_AutoQuality(void);     /* the defaults that fit this PC (auto_quality.c) */
+        ssx3_AutoQuality();
+    }
+#endif
     journal_session_header(xbe_data, xbe_size, s_game_dir);
 
     /* This program was lifted from one disc (tools/xbe_port/port.py). Another

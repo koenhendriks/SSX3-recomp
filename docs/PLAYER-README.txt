@@ -12,7 +12,9 @@ SSX 3 -- static recompilation for Windows
    default.xbe. The launcher checks that it is SSX 3 and says which
    version. The PAL (European) disc is the best tested and recommended;
    the NTSC-U (North American) disc also plays, but its support is in beta.
-   Then press Play. Everything else runs on the tested defaults.
+   Then press Play. Everything else runs on the tested defaults. On a PC too
+   slow for them the game picks a lower resolution, less anti-aliasing or the
+   original draw distance by itself; what you choose yourself stays.
 
    "Show advanced" in the launcher has all other settings (resolution, frame
    rate, graphics, audio, logs ...). With those the game can be unstable,

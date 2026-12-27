@@ -1403,6 +1403,26 @@ All env defaults are set in `src/main.c` only when unset, so a run can override 
   Test it cold: `python3 tools/cold_shaders.py <exe> <copy.exe>` changes the
   shaders' id words, so the driver has never seen them; run the copy once
   (live.ps1 -Exe). RECOMP_VKR_PREWARM=0 = nothing ahead of time.
+- SLOW PCS (2026-12-27, player report #201365: a GTX 1050 laptop, "crawls" at a
+  race start): src/auto_quality.c picks resolution, MSAA and draw distance
+  when nobody chose them (nothing set: launcher.exe's simple window,
+  RecompLauncher's "Automatic"; its advanced window sets all, resolution
+  "monitor"), before the session header and the renderer. A discrete card of
+  7 GB up is left alone; others copy a 1080p picture for 15 ms
+  (vkr_probe.c; `vkr_selftest probe 700`), and frame_ms() turns that into a
+  frame's time at a race start (numbers in the file's header). RECOMP_VK_DEVICE=1
+  is the dev PC's own weak GPU (Radeon, 2 compute units, by its specs a third of a
+  GTX 1050): its automatic 1080p, MSAA off, 1x holds 60 where 1440p defaults
+  gave 41-51. Resolution is what costs a GPU; MSAA 4x 1.5 of 16 ms, HD
+  textures nothing, motion blur as much as the whole frame (+15 ms).
+  Too late a frame is dropped: the game goes on at 60 updates/s (up to 12 a
+  frame). A slow CPU is worse off than a slow GPU: the draw distance is its
+  only lever (main thread and executor ~45% + 20% of a Zen 4 core at a race
+  start, plus the ack thread's spinning core). Imitate one with a process
+  affinity set before the start and busy loops on the same cores.
+  Memory: a 1080p race has under 200 MB of images. RECOMP_VKR_MEM_MB=<n>[,<m>]
+  imitates a full card (alloc_image: then system memory; none at all = white
+  riders and course).
 - Untranslated instructions reached (no-ops): `wbinvd`, `out`/`in`, `ldmxcsr`.
 - Upstream candidates: the toolkit fixes in `patches/`; `tools.split`
   ignoring applied names (docs/DECOMP.md says otherwise); template

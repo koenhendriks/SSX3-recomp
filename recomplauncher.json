@@ -45,9 +45,10 @@
   "settings": [
     {
       "id": "resolution", "label": "Resolution", "group": "Display", "in": "args",
-      "help": "What the game draws at. 480p is the console's own.",
+      "help": "What the game draws at. Automatic is your monitor's height, or less on a PC too slow for that. 480p is the console's own.",
       "choices": [
-        { "label": "Your monitor's height", "args": [] },
+        { "label": "Automatic", "args": [] },
+        { "label": "Your monitor's height", "args": ["RECOMP_RES=monitor"] },
         { "label": "480p (original)", "args": ["RECOMP_RES=480"] },
         { "label": "720p", "args": ["RECOMP_RES=720"] },
         { "label": "1080p", "args": ["RECOMP_RES=1080"] },
@@ -105,9 +106,10 @@
     },
     {
       "id": "msaa", "label": "Anti-aliasing", "group": "Graphics", "in": "args",
-      "help": "Smooths jagged edges.",
+      "help": "Smooths jagged edges. Automatic is 4x, or less on a slow graphics card.",
       "choices": [
-        { "label": "4x MSAA", "args": [] },
+        { "label": "Automatic", "args": [] },
+        { "label": "4x MSAA", "args": ["RECOMP_MSAA=4"] },
         { "label": "Off", "args": ["RECOMP_MSAA=0"] },
         { "label": "2x MSAA", "args": ["RECOMP_MSAA=2"] },
         { "label": "8x MSAA", "args": ["RECOMP_MSAA=8"] }
@@ -125,9 +127,10 @@
     },
     {
       "id": "draw_distance", "label": "Draw distance", "group": "Graphics", "in": "args",
-      "help": "How far ahead the course is drawn. F5 in game too.",
+      "help": "How far ahead the course is drawn. Automatic is far, or the original on a slow PC. F5 in game too.",
       "choices": [
-        { "label": "Far (1.5x)", "args": [] },
+        { "label": "Automatic", "args": [] },
+        { "label": "Far (1.5x)", "args": ["RECOMP_DRAW_DIST=1.5"] },
         { "label": "Original", "args": ["RECOMP_DRAW_DIST=1"] },
         { "label": "Maximum (2x)", "args": ["RECOMP_DRAW_DIST=2"] }
       ]

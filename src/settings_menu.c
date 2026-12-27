@@ -117,9 +117,16 @@ static const struct item {
 };
 
 static int s_val[I_COUNT];
+static int s_def[I_COUNT];              /* what the launcher's defaults come out as on this PC */
 static int s_inited, s_open, s_sel, s_release_wait;
 static uint32_t s_pause_at;             /* tick to pause a live race at, 0 = none */
 static char s_status[64];
+
+#ifdef SSX3_AUTO_QUALITY
+extern int ssx3_AutoPicked(const char *name);        /* auto_quality.c */
+#else
+static int ssx3_AutoPicked(const char *name) { (void)name; return 0; }
+#endif
 
 static int monitor_height(void)
 {
@@ -212,6 +219,12 @@ static void read_current(void)
     s_val[I_LOG] = i > LOG_ERROR ? 0 : LOG_ERROR - i;
     s_val[I_BOOST] = ssx3_BoostCheatKept();
     s_val[I_AUTO] = ssx3_AutopilotOn();
+    for (i = 0; i < I_COUNT; i++)
+        s_def[i] = k_items[i].def;
+    /* a setting nobody chose is the default, also where a slow PC got less */
+    if (ssx3_AutoPicked("RECOMP_RES")) s_def[I_RES] = s_val[I_RES];
+    if (ssx3_AutoPicked("RECOMP_MSAA")) s_def[I_MSAA] = s_val[I_MSAA];
+    if (ssx3_AutoPicked("RECOMP_DRAW_DIST")) s_def[I_DRAW] = s_val[I_DRAW];
 }
 
 /* The live toggles may have changed from their keys (F3/F4/F6-F8, F11)
@@ -236,13 +249,15 @@ static void save_defaults(void)
     char ini[MAX_PATH], b[16];
     int i, custom = 0;
     ini_path(ini, sizeof ini);
+    for (i = 0; i < I_COUNT; i++)
+        if (k_items[i].ini && i != I_HDTEX && s_val[i] != s_def[i])
+            custom = 1;
     for (i = 0; i < I_COUNT; i++) {
         if (!k_items[i].ini)
             continue;
-        snprintf(b, sizeof b, "%d", s_val[i]);
+        /* all on their defaults: as defaults, so they stay automatic */
+        snprintf(b, sizeof b, "%d", custom || i == I_HDTEX ? s_val[i] : k_items[i].def);
         WritePrivateProfileStringA("launcher", k_items[i].ini, b, ini);
-        if (i != I_HDTEX && s_val[i] != k_items[i].def)
-            custom = 1;
     }
     /* launcher.exe plays on the defaults for everything its simple window
      * does not show (all but the HD textures): with anything else saved it

@@ -372,7 +372,9 @@ static int get_control(int i)
 }
 
 /* What Play uses for a setting. The simple window plays on the defaults (the
- * combination that is tested) for everything it does not show; the saved
+ * combination that is tested; resolution, anti-aliasing and draw distance are
+ * left to the game, which lowers them on a slow PC: play(), src/
+ * auto_quality.c) for everything it does not show; the saved
  * values are left alone and come back with "Show advanced". */
 static int setting(int id)
 {
@@ -537,8 +539,9 @@ static void play(void)
     /* The game's settings, inherited through the environment. */
     SetEnvironmentVariableA("RECOMP_GAME_DIR", dir);
     SetEnvironmentVariableA("RECOMP_KEYBOARD", "1");
+    /* unset = nobody chose it: the simple window */
     SetEnvironmentVariableA("RECOMP_RES", res > 0 && res < (int)(sizeof k_res / sizeof k_res[0])
-                                          ? k_res[res].value : NULL);
+                                          ? k_res[res].value : s_advanced ? "monitor" : NULL);
     SetEnvironmentVariableA("RECOMP_WIDESCREEN", asp >= 0 && asp < (int)(sizeof k_aspect / sizeof k_aspect[0])
                                                  ? k_aspect[asp].value : "auto");
     {
@@ -546,13 +549,13 @@ static void play(void)
         SetEnvironmentVariableA("RECOMP_PRESENT_TIMING", pc >= 0 && pc < (int)(sizeof k_pacing / sizeof k_pacing[0])
                                                          ? k_pacing[pc].value : "auto");
         int aa = setting(ID_MSAA);
-        SetEnvironmentVariableA("RECOMP_MSAA", aa >= 0 && aa < (int)(sizeof k_msaa / sizeof k_msaa[0])
+        SetEnvironmentVariableA("RECOMP_MSAA", s_advanced && aa >= 0 && aa < (int)(sizeof k_msaa / sizeof k_msaa[0])
                                                ? k_msaa[aa].value : NULL);
         aa = setting(ID_ANISO);
         SetEnvironmentVariableA("RECOMP_ANISO", aa >= 0 && aa < (int)(sizeof k_aniso / sizeof k_aniso[0])
                                                 ? k_aniso[aa].value : NULL);
         aa = setting(ID_DRAWDIST);
-        SetEnvironmentVariableA("RECOMP_DRAW_DIST", aa >= 0 && aa < (int)(sizeof k_drawdist / sizeof k_drawdist[0])
+        SetEnvironmentVariableA("RECOMP_DRAW_DIST", s_advanced && aa >= 0 && aa < (int)(sizeof k_drawdist / sizeof k_drawdist[0])
                                                     ? k_drawdist[aa].value : NULL);
         aa = setting(ID_SHADOWS);
         SetEnvironmentVariableA("RECOMP_SHADOW_RES", aa >= 0 && aa < (int)(sizeof k_shadows / sizeof k_shadows[0])
