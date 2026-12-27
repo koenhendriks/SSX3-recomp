@@ -18,7 +18,7 @@
  *   RECOMP_ACH_ALLOW_CHEATS=1   for tests ridden by a cheat: they count, but nothing is written to the
  *                               file or sent to RecompLauncher
  *   RECOMP_ACH_TEST_FIRE=a,b    fires these events 5 s after the boot (casual); "earlier:a" as from a save
- *   RECOMP_ACH_STATS=1          logs what the work on the game's thread costs, every 10 s
+ *   RECOMP_ACH_STATS=1          logs what the work on the game's thread costs, every 600 steps
  */
 #ifndef _WIN32
 #define _GNU_SOURCE
@@ -798,6 +798,13 @@ static void popups(void)
         memmove(s_pop, s_pop + 1, (size_t)--s_npop * sizeof s_pop[0]);
         snprintf(text, sizeof text, "Achievement: %s (%d points)\n%s", k_list[i].title, k_list[i].points,
                  k_list[i].description);
+        if (strlen(k_list[i].description) > 42) {   /* on two lines: a wide panel gets small letters */
+            char *p = strchr(text, '\n') + 1, *q = p + strlen(p) / 2;
+            while (*q && *q != ' ')
+                q++;
+            if (*q)
+                *q = '\n';
+        }
         popup(text);
     } else if (now - s_from_save_at > 1500) {
         snprintf(text, sizeof text, "%d achievement%s from your save\nPress F1 to see the list", s_from_save,

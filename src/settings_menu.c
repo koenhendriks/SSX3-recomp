@@ -530,8 +530,8 @@ static void show_list(void)
             if (a.have == k)
                 continue;
             if (row >= first && row < first + LIST_ROWS && n < sizeof text) {
-                n += (size_t)snprintf(text + n, sizeof text - n, "%s%s %s %-34s %3d\n%s%s     %s\n", mark, grey,
-                                      a.have ? "*" : " ", a.title, a.points, mark, grey, a.description);
+                n += (size_t)snprintf(text + n, sizeof text - n, "%s%s %-54s %3d\n%s%s   %s\n", mark, grey,
+                                      a.title, a.points, mark, grey, a.description);
                 if (row == s_list)
                     snprintf(note, sizeof note, "%s", a.have ? a.note : "Not unlocked yet");
             }

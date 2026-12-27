@@ -130,7 +130,7 @@ read (found in the code and the save, not seen firing) / dropped (why).
 | `RECOMP_ACH_FILE=<path>` | another file; live.ps1 uses one per run directory, new at each start unless `-Env` names one |
 | `RECOMP_ACH_ALLOW_CHEATS=1` | cheats count, but nothing is written or sent to RecompLauncher |
 | `RECOMP_ACH_TEST_FIRE=a,b,earlier:c` | these events 5 s after the boot, as casual ones |
-| `RECOMP_ACH_STATS=1` | what the work on the game's thread costs, every 10 s |
+| `RECOMP_ACH_STATS=1` | what the work on the game's thread costs, every 600 steps (they come at 240 a second) |
 | `RL_ACH_TEST=<list>` (and `RL_ACH_TEST_LOG`) | the library's own Test Mode |
 | `ctest` (`tests/ach_test.c`) | the file, restarts, kills, damage, cheats |
 
