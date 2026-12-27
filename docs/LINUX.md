@@ -68,25 +68,49 @@ alone).
 
 Fedora's ffmpeg has no libx264, which `RECOMP_RECORD` uses.
 
-## One folder for another Linux machine
-
-`tools/portable/` makes a folder that runs on any x86-64 Linux with glibc 2.31 or newer and a Vulkan 1.3 loader
-and driver (SteamOS, Bazzite, Ubuntu 22.04+, Fedora, Arch; not Debian 11, whose loader is 1.2), with nothing to
-install:
+## The AppImage: the download for players
 
 ```bash
-tools/portable/prepare_spv.sh                  # shaders, from build-linux (needs glslc)
-tools/portable/build_portable.sh               # compile in Valve's Steam Runtime 3 "sniper" SDK (podman)
-podman run --rm -v "$PWD:$PWD:z" -w "$PWD" registry.gitlab.steamos.cloud/steamrt/sniper/sdk:latest \
-    sh tools/portable/collect_libs.sh build-portable /tmp/ssx3-out
-tools/portable/make_bundle.sh /tmp/ssx3-out ~/Games/SSX3
+scripts/regen.sh && scripts/regen-ntsc.sh      # the generated code of both discs
+tools/portable/package_appimage.sh             # dist/SSX3-recomp-x86_64.AppImage + its readme
+```
+
+One file (227 MB, the HD textures are 207 MB of it) with the launcher, both game programs and the HD pack, and no game files:
+`check_package.sh` unpacks the finished image and stops when a file is not on its list or equals a file of the
+rip. It runs on any x86-64 Linux with glibc 2.31 or newer and a Vulkan 1.3 loader and driver. The programs are
+compiled in Valve's Steam Runtime 3 "sniper" SDK (podman), and everything fetched (the SDK, SDL2, SDL2_ttf,
+appimagetool, the AppImage runtime) is pinned by checksum in `tools/portable/pins.sh`. `--pal-only` leaves the
+NTSC-U program out.
+
+- Only SDL2 and SDL2_ttf are bundled (`usr/lib`, found by RPATH). SDL is built from source, not taken from the SDK:
+  that one is sdl2-compat over an SDL3 that links every X11, Wayland and sound library, so a machine without libXss
+  could not start it. glibc, the Vulkan loader, fontconfig and the display and sound stack are the machine's own.
+- The image is read-only. `AppRun` sets `SSX3_DATA_DIR` (`~/.local/share/ssx3-recomp`), and the launcher keeps
+  `launcher.ini`, `keys.ini`, `mods/`, `logs/`, `saves/` and `system/` there: the last two through `RECOMP_SAVE_DIR`
+  and `RECOMP_SYSTEM_DIR`, unless one of those is set. The first start copies the saves of a source build
+  (`~/.local/share/xboxrecomp`), else those in the game folder; if that copy fails it plays on the old place.
+- Without a game folder chosen, a `game/` folder, a `default.xbe` or an `.iso` beside the AppImage is used, so
+  `--play` works at the first start with only a controller. If there is none, `--play` opens the launcher.
+- In Steam's gaming mode the game takes the whole screen (`gaming_mode()`).
+
+Checked (2026-12-27, llvmpipe, Xvfb) in clean containers of Arch, Ubuntu 22.04 and Fedora 45 with the rip read-only:
+the launcher, a race on both discs and from an `.iso`, a save written and read again at the next start, through FUSE
+and with `--appimage-extract-and-run`. Not yet on a real GPU, a Steam Deck, or in gamescope.
+
+`docs/PLAYER-README-LINUX.txt` is the readme for players, with the steps for Steam and the Steam Deck.
+
+## One folder for another Linux machine
+
+For your own machines: the same programs with your game files, saves and mods in one folder.
+
+```bash
+tools/portable/build_portable.sh               # -> build-portable/; --ntsc adds the NTSC-U program
+tools/portable/make_bundle.sh ~/Games/SSX3
 ```
 
 The folder has `Play SSX 3.sh` (`launcher --play`: the saved settings, straight into the game, no window; add it
 to Steam as a non-Steam game), `SSX 3 Settings.sh` (the launcher), `install-shortcuts.sh` (app-menu entries),
-and `bin/ lib/ game/ hd-textures/ mods/`. `lib/` holds every library except glibc, the Vulkan loader and the
-display and sound stack. sdl2-compat loads SDL3 with dlopen, so `ldd` does not list it: `collect_libs.sh` adds
-SDL3 by name, with the libraries SDL3 links (libdecor among them). The folder holds your game files: keep it to yourself.
+and `bin/ lib/ game/ hd-textures/ mods/`. The folder holds your game files: keep it to yourself.
 
 Checked (2026-10-25): headless races in plain Ubuntu 24.04 (llvmpipe, Vulkan 1.4, loader 1.3.275) and 22.04
 (llvmpipe, Vulkan 1.3) containers, and on Fedora 44 with RADV. The game fetches `vkCmdPushDescriptorSet` from the

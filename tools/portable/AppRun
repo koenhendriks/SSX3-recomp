@@ -1,0 +1,8 @@
+#!/bin/sh
+# Start of the AppImage: the launcher, or with --play the game with the saved
+# settings (Steam's gaming mode). The image is read-only, so everything written
+# goes to one folder of the player's (SSX3_DATA_DIR, src/launcher/launcher_sdl.c).
+here=$(dirname "$(readlink -f "$0")")
+export SSX3_DATA_DIR="${SSX3_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/ssx3-recomp}"
+mkdir -p "$SSX3_DATA_DIR"
+exec "$here/usr/bin/launcher" "$@"

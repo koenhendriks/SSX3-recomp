@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Make the one-click SSX3/ folder (docs/LINUX.md) from a portable
-# build (build_portable.sh, then bin/ + lib/ with the bundled libraries).
+# Make the one-click SSX3/ folder (docs/LINUX.md) from a portable build
+# (build_portable.sh -> build-portable/). The download for players, without
+# game files, is package_appimage.sh.
 #
-#   tools/portable/make_bundle.sh BUILD_OUT DEST
+#   tools/portable/make_bundle.sh DEST
 #
-# BUILD_OUT holds bin/ssx3_recomp, bin/launcher and lib/. DEST becomes the folder.
-# It holds your own game files and texture packs made from them: for your own
+# DEST becomes the folder. It holds your own game files and texture packs made from them: for your own
 # machines only, never to publish.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-OUT=${1:?build output with bin/ and lib/}; DEST=${2:?destination folder}
-[ -x "$OUT/bin/ssx3_recomp" ] && [ -x "$OUT/bin/launcher" ] || { echo "no binaries in $OUT/bin" >&2; exit 1; }
+OUT="$HERE/build-portable"; DEST=${1:?destination folder}
+[ -x "$OUT/bin/ssx3_recomp" ] && [ -x "$OUT/bin/launcher" ] || { echo "run tools/portable/build_portable.sh first" >&2; exit 1; }
 [ -e "$HERE/game/default.xbe" ] || { echo "no game/default.xbe in $HERE" >&2; exit 1; }
 mkdir -p "$DEST"
 DEST=$(realpath "$DEST")
@@ -45,7 +45,7 @@ if [ -n "$ini_keep" ]; then mv "$ini_keep" "$DEST/bin/launcher.ini"
 elif [ -f "$HERE/build-linux/launcher.ini" ]; then grep -v '^game_dir=' "$HERE/build-linux/launcher.ini" > "$DEST/bin/launcher.ini"
 fi
 
-# Start scripts: bundled libraries first. The launcher saves the game folder as a full path, so a moved
+# Start scripts (the programs find ../lib by themselves). The launcher saves the game folder as a full path, so a moved
 # folder would point at the old place: a saved path with no default.xbe is dropped, and game/ is found again.
 start_script() {   # $1 file, $2 launcher argument
     cat > "$1" <<EOS
@@ -54,7 +54,6 @@ here=\$(cd "\$(dirname "\$0")" && pwd)
 ini="\$here/bin/launcher.ini"
 gd=\$(sed -n 's/^game_dir=//p' "\$ini" 2>/dev/null)
 [ -n "\$gd" ] && [ ! -f "\$gd/default.xbe" ] && sed -i '/^game_dir=/d' "\$ini"
-export LD_LIBRARY_PATH="\$here/lib\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
 cd "\$here/bin" && exec ./launcher $2
 EOS
     chmod +x "$1"

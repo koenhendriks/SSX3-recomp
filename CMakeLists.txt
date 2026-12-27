@@ -283,7 +283,7 @@ else()
         target_include_directories(ssx3_launcher PRIVATE ${XBOXRECOMP_DIR}/src/kernel)
         set_target_properties(ssx3_launcher PROPERTIES OUTPUT_NAME launcher)
         target_link_libraries(ssx3_launcher PRIVATE SDL2::SDL2 SDL2_ttf::SDL2_ttf
-                              Fontconfig::Fontconfig)
+                              Fontconfig::Fontconfig ${CMAKE_DL_LIBS})
         if(APPLE)   # system_language(): CFLocaleCopyPreferredLanguages
             target_link_libraries(ssx3_launcher PRIVATE "-framework CoreFoundation")
         endif()
