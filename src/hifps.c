@@ -14,6 +14,7 @@
 #else
 #include "platform/win32_compat.h"
 #endif
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
