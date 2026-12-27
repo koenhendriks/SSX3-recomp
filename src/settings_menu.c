@@ -219,7 +219,13 @@ static void WritePrivateProfileStringA(const char *section, const char *key, con
 static void ini_path(char *out, size_t n)
 {
     char exe[MAX_PATH], *s;
-    DWORD len = GetModuleFileNameA(NULL, exe, sizeof exe);
+    const char *data = getenv("SSX3_DATA_DIR");     /* the SDL launcher's data folder, when it has one */
+    DWORD len;
+    if (data && *data) {
+        snprintf(out, n, "%s/launcher.ini", data);
+        return;
+    }
+    len = GetModuleFileNameA(NULL, exe, sizeof exe);
     if (!len || len >= sizeof exe) {
         snprintf(out, n, "launcher.ini");
         return;

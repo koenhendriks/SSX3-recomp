@@ -9,9 +9,9 @@
  *  - no Audio output row: 5.1 output is XAudio2 only (its ini key is kept).
  *    Fullscreen, FPS counter, motion blur and the modern camera are here as
  *    on Windows (the SDL game window handles F11 / F3 too).
- *  - macOS (SSX3.app): launcher.ini, keys.ini, logs/ and the F12 marks are in
- *    ~/Library/Application Support/SSX3, the game's working folder, instead
- *    of inside the app bundle.
+ *  - macOS (SSX3.app) and the AppImage: launcher.ini, keys.ini, mods/, logs/
+ *    and the F12 marks are in the data folder (s_data), the game's working
+ *    folder, instead of inside the app; with the AppImage the saves too.
  *  - "Auto" resolution is resolved here from the desktop the launcher is on;
  *    main.c asks the monitor only on Windows. "Auto" aspect ratio is passed
  *    on as "auto": the renderer follows the game window's shape.
@@ -38,6 +38,8 @@
 #else
 #include <fontconfig/fontconfig.h>
 #endif
+#include <dirent.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -407,6 +409,42 @@ static void update_status(void)
     s_game_ok = check_game(s_path, s_status, sizeof s_status);
 }
 
+/* The game beside the AppImage: a folder "game", the folder's own
+ * default.xbe, or a disc image (.iso). So a first start with only a
+ * controller (Steam's gaming mode) needs no folder picking. */
+static void find_beside_appimage(void)
+{
+    const char *app = getenv("APPIMAGE");
+    char dir[PATH_MAX], cand[PATH_MAX + 300], msg[512], *slash;
+    struct dirent *e;
+    DIR *d;
+    if (!app || !*app)
+        return;
+    snprintf(dir, sizeof dir, "%s", app);
+    if ((slash = strrchr(dir, '/')) == NULL)
+        return;
+    *slash = 0;
+    snprintf(cand, sizeof cand, "%s/game", dir);
+    if (check_game(cand, msg, sizeof msg) || (snprintf(cand, sizeof cand, "%s", dir),
+                                              check_game(cand, msg, sizeof msg))) {
+        snprintf(s_path, sizeof s_path, "%s", cand);
+        return;
+    }
+    if ((d = opendir(dir)) == NULL)
+        return;
+    while ((e = readdir(d)) != NULL) {
+        const char *dot = strrchr(e->d_name, '.');
+        if (!dot || (strcasecmp(dot, ".iso") && strcasecmp(dot, ".xiso")))
+            continue;
+        snprintf(cand, sizeof cand, "%s/%s", dir, e->d_name);
+        if (file_exists(cand) && check_game(cand, msg, sizeof msg)) {
+            snprintf(s_path, sizeof s_path, "%s", cand);
+            break;
+        }
+    }
+    closedir(d);
+}
+
 static void load_settings(void)
 {
     const char *dir = ini_get("game_dir");
@@ -425,6 +463,8 @@ static void load_settings(void)
                 break;
             }
         }
+        if (!*s_path)
+            find_beside_appimage();
     }
     s_res = ini_int("resolution", 0);
     s_aspect = ini_int("aspect", 0);
@@ -654,8 +694,11 @@ static void browse_image(void)
     update_status();
 }
 
-#if defined(__APPLE__)
-static char s_data[PATH_MAX];   /* ~/Library/Application Support/SSX3, or "" */
+/* Everything written (launcher.ini, keys.ini, mods/, logs/, F12 marks, saves)
+ * when the program's own folder is not the place for it: SSX3_DATA_DIR (the
+ * AppImage, which is read-only: tools/portable/AppRun), on macOS
+ * ~/Library/Application Support/SSX3. "" = beside the program, as from source. */
+static char s_data[PATH_MAX];
 
 static int copy_file(const char *from, const char *to)
 {
@@ -675,25 +718,33 @@ static int copy_file(const char *from, const char *to)
 
 static int data_dir_init(void)
 {
+    char ex_from[PATH_MAX + 64], ex_to[PATH_MAX + 32];
+#if defined(__APPLE__)
     const char *home = getenv("HOME");
-    char lib[PATH_MAX], ex_from[PATH_MAX + 64], ex_to[PATH_MAX + 32];
+    char lib[PATH_MAX];
     if (!home || !*home)
         return 0;
     snprintf(lib, sizeof lib, "%s/Library/Application Support", home);
     snprintf(s_data, sizeof s_data, "%s/SSX3", lib);
     mkdir(lib, 0755);
+    snprintf(ex_from, sizeof ex_from, "%s/../Resources/keys.example.ini", s_dir);
+#else
+    const char *e = getenv("SSX3_DATA_DIR");
+    if (!e || !*e)
+        return 0;
+    snprintf(s_data, sizeof s_data, "%s", e);
+    snprintf(ex_from, sizeof ex_from, "%s/keys.example.ini", s_dir);
+#endif
     if (mkdir(s_data, 0755) != 0 && !dir_exists(s_data)) {
         s_data[0] = 0;
         return 0;
     }
     /* keys.example.ini beside keys.ini, as in the Windows release folder */
-    snprintf(ex_from, sizeof ex_from, "%s/../Resources/keys.example.ini", s_dir);
     snprintf(ex_to, sizeof ex_to, "%s/keys.example.ini", s_data);
     if (!file_exists(ex_to))
         copy_file(ex_from, ex_to);
     return 1;
 }
-#endif
 
 /* The system's language as one the game has (en/fr/de/es), English
  * otherwise. macOS: the first preferred language (an app started from the
@@ -738,12 +789,10 @@ static const char *system_language(void)
  * where the Windows game puts its log when it has no console. */
 static void logs_dir(char *out, size_t n)
 {
-#if defined(__APPLE__)
     if (s_data[0]) {                     /* with keys.ini and the F12 marks */
         snprintf(out, n, "%s/logs", s_data);
         return;
     }
-#endif
     char base[PATH_MAX], *slash;
     if (!*s_path || !realpath(s_path, base))
         snprintf(base, sizeof base, "%s/x", s_dir);
@@ -860,14 +909,12 @@ static void message(const char *text)
 static void game_cwd(char *out, size_t n)
 {
     char here[PATH_MAX + 16], up[PATH_MAX + 32];
-#if defined(__APPLE__)
-    /* SSX3.app: the data folder (keys.ini, logs/, F12 marks, mods/). The
-     * game finds the HD textures in the bundle's Resources by itself. */
+    /* The data folder (keys.ini, logs/, F12 marks, mods/). The game finds
+     * the HD textures in the app or beside its own folder by itself. */
     if (s_data[0]) {
         snprintf(out, n, "%s", s_data);
         return;
     }
-#endif
     snprintf(out, n, "%s", s_dir);
     snprintf(here, sizeof here, "%s/hd-textures", s_dir);
     snprintf(up, sizeof up, "%s/../hd-textures", s_dir);
@@ -917,6 +964,80 @@ static void open_mods(void)
     }
 }
 
+#if !defined(__APPLE__)
+/* The game's title folder: UDATA and TDATA are per title, and the source
+ * build's default place (~/.local/share/xboxrecomp) is shared by all titles
+ * made with the toolkit. */
+#define TITLE_DIR "4541003c"
+
+/* Copies from/<tree>/4541003c to to/<tree>/4541003c, whole or not at all:
+ * into a temporary name first, renamed when cp reports no error. The modes
+ * are not copied (a game folder can be read-only). 1 = copied. */
+static int copy_saves(const char *from, const char *to, const char *tree)
+{
+    char src[PATH_MAX + 64], dir[PATH_MAX + 64], dst[PATH_MAX + 96], tmp[PATH_MAX + 96];
+    int rc = -1;
+    pid_t pid;
+    snprintf(src, sizeof src, "%s/%s/" TITLE_DIR, from, tree);
+    if (!dir_exists(src))
+        return 0;
+    snprintf(dir, sizeof dir, "%s/%s", to, tree);
+    snprintf(dst, sizeof dst, "%s/" TITLE_DIR, dir);
+    snprintf(tmp, sizeof tmp, "%s/copy.tmp", dir);
+    mkdir(dir, 0755);
+    {
+        char *rm[] = { "rm", "-rf", tmp, NULL };    /* left by an interrupted copy */
+        if (posix_spawnp(&pid, rm[0], NULL, NULL, rm, environ) == 0)
+            waitpid(pid, NULL, 0);
+    }
+    {
+        char *cp[] = { "cp", "-RL", "--no-preserve=mode", src, tmp, NULL };
+        if (posix_spawnp(&pid, cp[0], NULL, NULL, cp, environ) != 0 || waitpid(pid, &rc, 0) < 0 || rc != 0)
+            return 0;
+    }
+    if (rename(tmp, dst) != 0)
+        return 0;
+    fprintf(stderr, "launcher: saves copied from %s to %s\n", src, dst);
+    return 1;
+}
+
+/* With a data folder the saves and the emulated hard disk are in it, so the
+ * game folder can be read-only. The first time, the saves the player has are
+ * copied over: from where a source build keeps them, else the game folder.
+ * When that copy fails, the game runs on the old place, not on empty saves. */
+static void saves_setup(void)
+{
+    char saves[PATH_MAX + 16], sys[PATH_MAX + 16], have[PATH_MAX + 64], old[PATH_MAX + 32], from[PATH_MAX + 64];
+    const char *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME"), *src[2];
+    if (!s_data[0] || getenv("RECOMP_SAVE_DIR") || getenv("RECOMP_SYSTEM_DIR"))
+        return;
+    snprintf(saves, sizeof saves, "%s/saves", s_data);
+    snprintf(sys, sizeof sys, "%s/system", s_data);
+    snprintf(have, sizeof have, "%s/UDATA/" TITLE_DIR, saves);
+    mkdir(saves, 0755);
+    if (xdg && *xdg)
+        snprintf(old, sizeof old, "%s/xboxrecomp", xdg);
+    else
+        snprintf(old, sizeof old, "%s/.local/share/xboxrecomp", home ? home : "");
+    src[0] = old;
+    src[1] = s_path;
+    env_set("RECOMP_SYSTEM_DIR", sys);
+    for (int i = 0; i < 2 && !dir_exists(have); i++) {
+        snprintf(from, sizeof from, "%s/UDATA/" TITLE_DIR, src[i]);
+        if (!dir_exists(from))
+            continue;
+        copy_saves(src[i], saves, "TDATA");
+        if (!copy_saves(src[i], saves, "UDATA")) {
+            fprintf(stderr, "launcher: the saves in %s could not be copied to %s: used where they are\n",
+                    from, saves);
+            env_set("RECOMP_SAVE_DIR", src[i]);
+            return;
+        }
+    }
+    env_set("RECOMP_SAVE_DIR", saves);
+}
+#endif
+
 static void play(void)
 {
     char exe[PATH_MAX + 16], cwd[PATH_MAX + 16], buf[64];
@@ -929,6 +1050,14 @@ static void play(void)
                 "Keep the launcher in the same folder as " GAME_EXE ".");
         return;
     }
+#if defined(__linux__)
+    if (!dlopen("libvulkan.so.1", RTLD_LAZY)) {     /* the game links it: it would end without a word */
+        message("Vulkan is not installed: libvulkan.so.1 was not found.\n"
+                "Install your distribution's Vulkan loader (vulkan-loader, libvulkan1 or\n"
+                "vulkan-icd-loader) and the Vulkan driver for your graphics card.");
+        return;
+    }
+#endif
 #if defined(__APPLE__)
     {
         /* A disc image is read-only: the saves (UDATA/TDATA, kept in the
@@ -960,6 +1089,8 @@ static void play(void)
             ini_set("last_folder", s_path);
         }
     }
+#else
+    saves_setup();
 #endif
     save_settings();
     /* --play has no window: the main display then. */
@@ -1581,18 +1712,16 @@ int main(int argc, char **argv)
     if ((slash = strrchr(s_dir, '/')) != NULL)
         *slash = 0;
     snprintf(s_ini, sizeof s_ini, "%s/launcher.ini", s_dir);
-#if defined(__APPLE__)
-    /* SSX3.app: settings, keys.ini, logs and F12 marks live in
-     * ~/Library/Application Support/SSX3, not inside the (signed, replaced
-     * on update) app bundle. */
+    /* SSX3.app and the AppImage: settings, keys.ini, logs and F12 marks live
+     * in the data folder, not inside the (read-only, replaced on update) app. */
     if (data_dir_init()) {
         char old_ini[PATH_MAX + 16];
         snprintf(old_ini, sizeof old_ini, "%s", s_ini);
         snprintf(s_ini, sizeof s_ini, "%s/launcher.ini", s_data);
         if (!file_exists(s_ini) && file_exists(old_ini))
             copy_file(old_ini, s_ini);     /* settings from an older build */
+        setenv("SSX3_DATA_DIR", s_data, 1);     /* for the F1 menu's "Save as launcher defaults" */
     }
-#endif
 
     /* --play: the saved settings, straight into the game, no window -- for a
      * desktop "Play" icon or Steam's gaming mode, where only a controller is at
@@ -1607,13 +1736,13 @@ int main(int argc, char **argv)
         mods_scan();                    /* play() saves the mod list: read it first */
         update_pads();
         update_status();
-        if (!s_game_ok) {
-            fprintf(stderr, "launcher: %s\n", s_status);
-            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "SSX 3", s_status, NULL);
+        if (s_game_ok) {
+            play();                     /* returns only if the game could not start */
             return 1;
         }
-        play();                         /* returns only if the game could not start */
-        return 1;
+        /* No game folder yet: the window, to choose one. */
+        fprintf(stderr, "launcher: %s\n", s_status);
+        s_ini_n = 0;                    /* read again below */
     }
 
     if (!getenv("SDL_VIDEO_WAYLAND_WMCLASS") && !getenv("SDL_VIDEO_X11_WMCLASS")) {
