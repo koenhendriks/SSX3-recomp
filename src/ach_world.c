@@ -13,15 +13,18 @@
  *                   Doing one again changes nothing here, so sub_00168520 tells (ssx3_overrides.c).
  *   attributes      7 bytes, bought up to 55 (sub_0004E570)
  *   cash, and the career total earned, which the Earnings goal compares: sub_0004E070, sub_00052C20
- * The game's tables: an area's peak (sub_0004E7D0), a challenge's area, the Earnings goals.
+ * The game's tables: an area's peak (sub_0004E7D0), a challenge's area, the Earnings goals, and what
+ * the Freeride goal asks: bronze for the peak's collectibles and for its challenges (sub_00053680).
  *
  * What came with a cheat is kept as marks (ssx3_AchMark) under the profile's name, which is also what
  * the game names the save after, and the rider:
  *   collectible/<name>/<rider>/<area>.<n>   left out; for good, as it cannot be picked up again
  *   challenge/<name>/<rider>/<n>            left out until it is completed again without a cheat
- *   earnings/<name>/<rider>/<bit>           the bits of the sum that was earned with a cheat
- *   money/<name>/<rider>                    the cash is not all earned (the money key, or earned with a
- *                                           cheat): what this rider buys from then on does not count
+ *   earnings/<name>/<rider>/<bit>           how much was earned with a cheat (MONEY_STEP), and
+ *   cash/<name>/<rider>/<bit>               how much of that is still in the cash: fair cash pays first
+ *   bought/<name>/<rider>                   something was bought that needed such cash,
+ *   attribute/<name>/<rider>                and this was an attribute: they cannot be bought again
+ *   money/<name>/<rider>                    the money key was used: nothing this rider buys counts
  */
 #include "achievements.h"
 #include "log.h"
@@ -42,13 +45,16 @@
 #define AREA_COLLECT   VA(0x003001F8)   /* collectibles in an area, a byte each */
 #define CHALLENGE_AREA VA(0x002FF5A8)   /* 0x24 apart; the challenge's id is 0x10 before it */
 #define EARNINGS_GOAL  VA(0x00285CE8)   /* a dword per peak: 100,000, 250,000, 1,000,000 */
+#define BRONZE_COLLECT VA(0x00285C94)   /* 0x10 apart, a peak each: 40, 60, 70 (sub_00052CE0) */
+#define BRONZE_CHALL   VA(0x00285CC4)   /* the same: 12, 12, 12 (sub_00052D30) */
 
 #define AREAS         22
 #define N_CHALLENGE   88
 #define N_ATTRIBUTE   7
 #define ATTRIBUTE_MAX 55                /* sub_0004E570 sells nothing above it */
 #define ATTRIBUTE_NEW 5                 /* a new rider has 5 everywhere */
-#define EARNINGS_BITS 28
+#define MONEY_STEP    256               /* sums are marked in these, rounded up: not for each dollar */
+#define MONEY_BITS    20
 
 /* What the game has for one rider. */
 typedef struct {
@@ -61,6 +67,8 @@ typedef struct {
 } World;
 
 static volatile uint32_t s_challenge_done;      /* the id of one just completed, also again */
+static int32_t s_bad_earned, s_bad_cash;        /* this rider's, with a cheat; the marks are rounded up */
+static unsigned s_fair_goals;                   /* bit peak * 2 = Freeride, + 1 = Earnings */
 
 /* sub_00168520 (ssx3_overrides.c): player 1 completed this Big Challenge, the first time or not. */
 void ssx3_AchChallengeDone(uint32_t id) { s_challenge_done = id; }
@@ -123,35 +131,42 @@ static void mark(const char *k, int on)
         ssx3_AchUnmark(k);
 }
 
-/* What this rider earned with a cheat: a mark for each bit of the sum. */
-static int32_t cheated_earnings(const World *w)
+/* A sum of money as marks, one for each bit of the number of steps. */
+static int32_t marked_sum(const char *what, const World *w)
 {
     char k[96];
-    int32_t sum = 0;
+    int32_t steps = 0;
     int i;
-    for (i = 0; i < EARNINGS_BITS; i++)
-        if (ssx3_AchMarked(key(k, "earnings", w, i, -1)))
-            sum |= 1 << i;
-    return sum;
+    for (i = 0; i < MONEY_BITS; i++)
+        if (ssx3_AchMarked(key(k, what, w, i, -1)))
+            steps |= 1 << i;
+    return steps * MONEY_STEP;
 }
 
-static void cheated_earnings_set(const World *w, int64_t sum)
+static void mark_sum(const char *what, const World *w, int32_t sum)
 {
     char k[96];
+    int32_t steps = sum / MONEY_STEP + (sum % MONEY_STEP > 0);
     int i;
-    if (sum >= 1 << EARNINGS_BITS)
-        sum = (1 << EARNINGS_BITS) - 1;
-    for (i = 0; i < EARNINGS_BITS; i++)
-        mark(key(k, "earnings", w, i, -1), (int)(sum >> i & 1));
+    if (steps >= 1 << MONEY_BITS)
+        steps = (1 << MONEY_BITS) - 1;
+    for (i = 0; i < MONEY_BITS; i++)
+        mark(key(k, what, w, i, -1), steps >> i & 1);
+}
+
+static int has_mark(const char *what, const World *w)
+{
+    char k[96];
+    return ssx3_AchMarked(key(k, what, w, -1, -1));
 }
 
 /* What this record says was done without a cheat, whenever that was. */
 static void report(const World *w, void (*event)(const char *), int earlier)
 {
     char k[96];
-    int collected[3] = {0}, left_out[3] = {0}, of[3] = {0}, challenges = 0, i, n;
-    int tainted = ssx3_AchMarked(key(k, "money", w, -1, -1));
-    int32_t cheated = cheated_earnings(w);
+    static int logged[8];
+    int collected[3] = {0}, left_out[3] = {0}, of[3] = {0}, done[3] = {0}, challenges, i, n;
+    int money = has_mark("money", w);
     for (i = 0; i < AREAS; i++) {
         uint32_t peak = MEM32(AREA_PEAK + (uint32_t)i * 0x64u);
         if (peak > 2)
@@ -166,30 +181,50 @@ static void report(const World *w, void (*event)(const char *), int earlier)
                 collected[peak]++;
         }
     }
-    for (i = 0; i < N_CHALLENGE; i++)
-        if (w->challenge[i] && MEM32(CHALLENGE_AREA + (uint32_t)i * 0x24u) < AREAS)
-            challenges += !ssx3_AchMarked(key(k, "challenge", w, i, -1));
+    for (i = 0; i < N_CHALLENGE; i++) {
+        uint32_t area = MEM32(CHALLENGE_AREA + (uint32_t)i * 0x24u), peak;
+        if (!w->challenge[i] || area >= AREAS)
+            continue;
+        peak = MEM32(AREA_PEAK + area * 0x64u);
+        if (peak <= 2)
+            done[peak] += !ssx3_AchMarked(key(k, "challenge", w, i, -1));
+    }
+    challenges = done[0] + done[1] + done[2];
+    s_fair_goals = 0;
     for (i = 0; i < 3; i++) {
         if (collected[i] > 0)
             event("first_collectible");
         if (of[i] > 0 && collected[i] >= of[i])
             event("peak_collectibles");
-        if (w->earned - cheated >= (int32_t)MEM32(EARNINGS_GOAL + (uint32_t)i * 4u))
+        if (w->earned - s_bad_earned >= (int32_t)MEM32(EARNINGS_GOAL + (uint32_t)i * 4u)) {
+            s_fair_goals |= 2u << i * 2;
             event("earnings_goal");
+        }
+        if (collected[i] >= (int32_t)MEM32(BRONZE_COLLECT + (uint32_t)i * 0x10u)
+            && done[i] >= (int32_t)MEM32(BRONZE_CHALL + (uint32_t)i * 0x10u))
+            s_fair_goals |= 1u << i * 2;
     }
     if (challenges > 0)
         event("first_challenge");
     if (challenges >= 25)
         event("challenges_25");
-    if (w->maxed == N_ATTRIBUTE && !tainted)
+    if (w->maxed == N_ATTRIBUTE && !money && !has_mark("attribute", w))
         event("maxed_rider");
-    if (earlier && w->earned > w->cash && !tainted)     /* less left than was earned: something was bought */
+    if (earlier && w->earned > w->cash && !money && !has_mark("bought", w))     /* less left than was earned */
         event("first_purchase");
+    {
+        /* not for every trick that earns a dollar */
+        int now[8] = { collected[0], collected[1], collected[2], left_out[0] + left_out[1] + left_out[2],
+                       challenges, w->maxed, money, (int)s_fair_goals };
+        if (!earlier && !memcmp(now, logged, sizeof now))
+            return;
+        memcpy(logged, now, sizeof logged);
+    }
     log_msg(LOG_DEBUG, "ACH", "rider record%s: collectibles %d/%d %d/%d %d/%d, challenges %d, attributes at "
-            "the maximum %d, earned %d, cash %d; with a cheat: collectibles %d, earned %d%s",
+            "the maximum %d, earned %d, cash %d, goals %02X; with a cheat: collectibles %d, earned %d, cash %d%s",
             earlier ? " (loaded)" : "", collected[0], of[0], collected[1], of[1], collected[2], of[2],
-            challenges, w->maxed, w->earned, w->cash, left_out[0] + left_out[1] + left_out[2], cheated,
-            tainted ? ", cash" : "");
+            challenges, w->maxed, w->earned, w->cash, s_fair_goals, left_out[0] + left_out[1] + left_out[2],
+            s_bad_earned, s_bad_cash, money ? ", money key" : "");
 }
 
 /* A record nobody played yet: marks under this name are of a save that is gone. */
@@ -226,9 +261,36 @@ static void mark_gains(const World *a, const World *b, int cheated)
         if (b->challenge[i] && !a->challenge[i])
             mark(key(k, "challenge", b, i, -1), cheated);
     if (cheated && b->earned > a->earned) {
-        cheated_earnings_set(b, (int64_t)cheated_earnings(b) + b->earned - a->earned);
-        mark(key(k, "money", b, -1, -1), 1);
+        s_bad_earned += b->earned - a->earned;
+        s_bad_cash += b->earned - a->earned;
+        mark_sum("earnings", b, s_bad_earned);
     }
+}
+
+/* Only buying takes cash away (sub_0004E150 and sub_0004E570: attributes, gear, tricks, cheats...).
+ * Fair cash pays first, so it was enough when all of the other is still there. */
+static void bought(const World *a, const World *b)
+{
+    char k[96];
+    if (b->cash >= s_bad_cash) {
+        if (!has_mark("money", b))
+            ssx3_AchEvent("first_purchase");
+        return;
+    }
+    mark(key(k, "bought", b, -1, -1), 1);
+    if (b->attributes > a->attributes)
+        mark(key(k, "attribute", b, -1, -1), 1);
+}
+
+/* The marks of what a rider did with money. */
+static void forget_money(const World *w)
+{
+    char k[96];
+    mark_sum("earnings", w, 0);
+    mark_sum("cash", w, 0);
+    mark(key(k, "money", w, -1, -1), 0);
+    mark(key(k, "bought", w, -1, -1), 0);
+    mark(key(k, "attribute", w, -1, -1), 0);
 }
 
 /* The game was saved under another name: the marks of all its riders go with it. */
@@ -249,32 +311,35 @@ static void renamed(const char *old)
         for (i = 0; i < N_CHALLENGE; i++)
             if (b.challenge[i])
                 mark(key(to, "challenge", &b, i, -1), ssx3_AchMarked(key(from, "challenge", &a, i, -1)));
-        cheated_earnings_set(&b, cheated_earnings(&a));
-        mark(key(to, "money", &b, -1, -1), ssx3_AchMarked(key(from, "money", &a, -1, -1)));
+        mark_sum("earnings", &b, marked_sum("earnings", &a));
+        mark_sum("cash", &b, marked_sum("cash", &a));
+        mark(key(to, "money", &b, -1, -1), has_mark("money", &a));
+        mark(key(to, "bought", &b, -1, -1), has_mark("bought", &a));
+        mark(key(to, "attribute", &b, -1, -1), has_mark("attribute", &a));
     }
 }
 
-void ssx3_AchWorldFrame(void)
+static int s_have;                      /* there is a rider, and look() knows the record */
+static unsigned s_money_keys;
+
+static void look(void)
 {
     static World last;
-    static int have, tick;
-    static unsigned loads, money_keys;
+    static unsigned loads;
     char k[96];
     World w;
     uint32_t done;
     int again = 0, i;
-    if (++tick % 8 && ssx3_AchMoneyKeyUses() == money_keys)     /* some 8 times a second */
-        return;
     if (!read_world(&w, -1)) {
-        have = 0;
+        s_have = 0;
         return;
     }
-    if (have && loads == ssx3_AchSaveLoads() && w.rec == last.rec && strcmp(w.who, last.who) && !went_back(&last, &w)) {
+    if (s_have && loads == ssx3_AchSaveLoads() && w.rec == last.rec && strcmp(w.who, last.who) && !went_back(&last, &w)) {
         renamed(last.who);
         memcpy(last.who, w.who, sizeof last.who);
     }
-    if (ssx3_AchMoneyKeyUses() != money_keys) {
-        money_keys = ssx3_AchMoneyKeyUses();
+    if (ssx3_AchMoneyKeyUses() != s_money_keys) {
+        s_money_keys = ssx3_AchMoneyKeyUses();
         mark(key(k, "money", &w, -1, -1), 1);
     }
     done = s_challenge_done;
@@ -286,22 +351,42 @@ void ssx3_AchWorldFrame(void)
                 ssx3_AchUnmark(k);
                 again = 1;
             }
-    if (have && !again && loads == ssx3_AchSaveLoads() && !memcmp(&w, &last, sizeof w))
+    if (s_have && !again && loads == ssx3_AchSaveLoads() && !memcmp(&w, &last, sizeof w))
         return;
-    if (!have || loads != ssx3_AchSaveLoads() || w.rec != last.rec || strcmp(w.who, last.who) || went_back(&last, &w)) {
-        if (is_new(&w)) {
-            cheated_earnings_set(&w, 0);
-            mark(key(k, "money", &w, -1, -1), 0);
-        }
+    if (!s_have || loads != ssx3_AchSaveLoads() || w.rec != last.rec || strcmp(w.who, last.who) || went_back(&last, &w)) {
+        if (is_new(&w))
+            forget_money(&w);
+        s_bad_earned = marked_sum("earnings", &w);
+        s_bad_cash = marked_sum("cash", &w);
+        if (s_bad_cash > w.cash)
+            s_bad_cash = w.cash;
         report(&w, ssx3_AchEventEarlier, 1);
     } else {
         mark_gains(&last, &w, ssx3_AchCheated());
+        if (w.cash < last.cash)
+            bought(&last, &w);
+        if (s_bad_cash > w.cash)
+            s_bad_cash = w.cash;
+        mark_sum("cash", &w, s_bad_cash);
         report(&w, ssx3_AchEvent, 0);
-        /* Only buying takes cash away (sub_0004E150 and sub_0004E570: attributes, gear, tricks, cheats...). */
-        if (w.cash < last.cash && !ssx3_AchMarked(key(k, "money", &w, -1, -1)))
-            ssx3_AchEvent("first_purchase");
     }
     loads = ssx3_AchSaveLoads();
     last = w;
-    have = 1;
+    s_have = 1;
+}
+
+void ssx3_AchWorldFrame(void)
+{
+    static int tick;
+    if (++tick % 8 == 0 || ssx3_AchMoneyKeyUses() != s_money_keys)      /* some 8 times a second */
+        look();
+}
+
+/* For the peaks' passes (ach_medals.c), from what is marked up to this moment. */
+int ssx3_AchGoalFair(int peak, int goal)
+{
+    if (peak < 0 || peak > 2 || goal < 0 || goal > 1)
+        return 0;
+    look();
+    return s_have && (s_fair_goals >> (peak * 2 + goal) & 1);
 }
