@@ -15,7 +15,8 @@ own pop-up when the launcher does not.
 
 Rules: "In one event" means player 1, in a real event (not free ride, unless it says so). The
 detectors only read the game's memory. Cheats and test tools (boost cheat, autopilot, money key, debug
-menu) make a session's unlocks casual. *story* counts for Beaten, *win* finishes the game; Mastered
+menu, scripted input) give no achievements at all, also not later from the save. What a save had before
+this version, and unlocks made easier by My Rules or a mod with other data, are marked casual. *story* counts for Beaten, *win* finishes the game; Mastered
 needs all but the bonus ones.
 
 States: todo / working / seen (fired in a real run when it should, and not when it should not) /
@@ -107,9 +108,37 @@ read (found in the code and the save, not seen firing) / dropped (why).
 
 - `src/achievements.h` is the interface; `ach_medals.c`, `ach_tricks.c` and `ach_world.c` find out what
   the player did, once per step of the game's app loop, on its main thread.
-- `src/achievements.c` keeps what was unlocked and passes it on.
+- `src/achievements.c` keeps what was unlocked and passes it on. The game's thread only marks and queues;
+  a thread of its own writes the file, shows the pop-ups (toolkit `xbox_FramebufferToast`, bottom of the
+  picture) and makes every call to the library (`third_party/rl-achievements`, events only).
+- The list is compiled in: `cmake/ach_list.cmake` turns the JSON into `ach_list.h` in the build folder,
+  and stops the build when an event name or id is used twice or the points are not 5, 10, 25 or 50.
+- The file: `ssx3-achievements.json` beside the `UDATA` folder in use (README "Where your saves are"),
+  with a `.bak` of the version before. A damaged file is set aside as `.damaged-<time>` and what can be
+  read in it is kept. `from_save` = a save had it, `casual` = why; earned again for real, an unlock loses
+  both (no second pop-up).
+- The F1 menu has "Achievements: 12 of 50" (the list) and "Achievement pop-ups" (also in the launchers and
+  `recomplauncher.json`). Under RecompLauncher, when it shows its own, the game shows none.
+- **Cheats** (`ssx3_AchCheat`): the boost cheat and the pilots block the event or free ride they were on in,
+  until the next one is entered; a ride started from the debug menu, scripted input (`RECOMP_PAD_LIVE`,
+  `_SCRIPT`, `_PRESS`, `RECOMP_AUTONAV`), `RECOMP_POKE` and `RECOMP_HF_TIMER_DIV` block the session. What was won
+  meanwhile is also in the save, so the detectors mark it (`ssx3_AchMark`, under `marks` in the file) and
+  leave it out until it is won without a cheat. With `RECOMP_ACHIEVEMENTS=0` nothing is marked.
+
+| For tests | |
+|---|---|
+| `RECOMP_ACH_FILE=<path>` | another file; live.ps1 uses one per run directory, new at each start unless `-Env` names one |
+| `RECOMP_ACH_ALLOW_CHEATS=1` | cheats count, but nothing is written or sent to RecompLauncher |
+| `RECOMP_ACH_TEST_FIRE=a,b,earlier:c` | these events 5 s after the boot, as casual ones |
+| `RECOMP_ACH_STATS=1` | what the work on the game's thread costs, every 10 s |
+| `RL_ACH_TEST=<list>` (and `RL_ACH_TEST_LOG`) | the library's own Test Mode |
+| `ctest` (`tests/ach_test.c`) | the file, restarts, kills, damage, cheats |
+
+Leaderboards are not used. Easy ones, from numbers the detectors or the game have anyway: race times and
+best scores per event, and the highest combo.
 
 ## Log
 
 - 2026-12-27: list written from the game's own goals (its four goals per peak, rivals, "bragging
   rights" feats, trophies), then checked against the Recomp Achievements docs. Loop started.
+- 2026-12-27: the core: library, file, pop-ups, F1 page, cheats blocked.

@@ -218,6 +218,8 @@ why, the F1 menu shows it, and a setting you choose is never changed.
 | `RECOMP_DRAW_DIST` | automatic: `1.5` | view distance in races, times the original (`1` = original, up to `2`) |
 | `RECOMP_HUD_EDGES` | `1` | widescreen: the race HUD at the screen edges instead of the 4:3 middle (`0` = middle); `RECOMP_HUD_MARGIN` insets it (% of the way) |
 | `RECOMP_MENU_STRETCH` | `0` | `1` = menus fill the screen in widescreen: the 4:3 menus, loading screens, movies, station prompts and pause menu are stretched over the whole width instead of black bars at the sides (the riders in the menus keep their proportions; races do not change). Also in the F1 menu |
+| `RECOMP_ACH_POPUPS` | `1` | `0` = no pop-up when you unlock an achievement (they are still kept). Also in the launcher and the F1 menu |
+| `RECOMP_ACHIEVEMENTS` | `1` | `0` = no achievements at all |
 | `RECOMP_MENU_HINT` | `1` | `0` = no "Press F1 for settings" panel in the first 10 seconds |
 | `RECOMP_SHADOW_RES` | `4` | rider shadow maps drawn on the GPU at this times 128x128 (`1`, `4`, `8`; `0` = the old software path) |
 | `RECOMP_FAST_BOOT` | `4` | the title's intro wait and the "Checking hard disk" screen run this many times faster (`0` = off); boot to the main menu ~4.6 s instead of ~12.7 s |
@@ -272,7 +274,8 @@ rate and audio output are listed too but take effect from the next start. **Save
 launcher defaults** writes the choices to `launcher.ini`, so the launcher
 starts with them next time (opening with its advanced settings when they are
 not the defaults); started from RecompLauncher they go to the settings on its game
-page instead. On Linux it has no frame rate and audio output lines. For the first
+page instead. **Achievements: 12 of 50** opens the list of [achievements](docs/ACHIEVEMENTS.md),
+with what to do for each. On Linux it has no frame rate and audio output lines. For the first
 10 seconds a small panel tells how to open the menu (`RECOMP_MENU_HINT=0`: not).
 
 <img src="docs/screenshots/54-settings-menu-16x9.jpg" width="760" alt="The in-game settings menu over a paused race, Frame rate 144 selected">
@@ -343,6 +346,9 @@ they were. From then on:
 - If the folder cannot be written (in Program Files, for example), the normal
   place is used and the log says so.
 - To go back, copy `portable\UDATA` to the normal place and remove the folder.
+
+Your [achievements](docs/ACHIEVEMENTS.md) are in the same place, in `ssx3-achievements.json` beside
+`UDATA`. They are yours, not one save's: starting a new save does not take them away.
 
 The graphics driver keeps its shader cache in its own folders either way.
 `RECOMP_SYSTEM_DIR` (hard disk, and saves) and `RECOMP_SAVE_DIR` (saves only)
@@ -475,7 +481,9 @@ Corné Dorrestijn. One exception: `patches/xboxrecomp-local.patch` changes
 the [xboxrecomp](https://github.com/sp00nznet/xboxrecomp) toolkit and is
 offered under the toolkit's own licenses (MIT, and LGPL-2.1 for its APU
 files), so the fixes can go upstream. The DDS files in `hd-textures/` are
-not covered by the GPL: they are Bl4ckH4nd's work (see Credits).
+not covered by the GPL: they are Bl4ckH4nd's work (see Credits). `third_party/`
+has [Recomp Achievements](https://github.com/elripalda/RecompAchievements), whose licence lets a GPL
+game use it under the GPL, with rcheevos and cJSON (MIT).
 
 ## Credits
 

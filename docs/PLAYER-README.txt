@@ -42,7 +42,8 @@ Controls
   choose, Left/Right to change, Esc/B or F1 to close. Opening it in a race
   pauses the game. "Save as launcher defaults" keeps the choices for the
   next start (launcher.ini). Shadow quality and audio output change from
-  the next start.
+  the next start. "Achievements" opens the list of the game's 50 achievements;
+  cheats (F7, F8, the money key, debug mode) give none.
   F12 (or both thumbsticks clicked together): mark a problem, see below.
   While playing, to try a setting on a problem as it happens (shown on
   screen and written to the log; the next start uses the launcher's again):
