@@ -946,12 +946,17 @@ void sub_00054C60(void)
 
 /* "File read": checks and applies it (above), then hands the volumes and the
  * sound mode to the sound system -- but not when the screen loads without
- * messages (+0x49B), as this one does. Off for the options, then back on. */
+ * messages (+0x49B), as this one does. Off for the options, then back on.
+ * +0x474 is what was read: 0 a rider, 2 the options, else a replay; al = it is
+ * good and applied. */
 void sub_00078D50(void)
 {
     uint32_t scr = MEM32(SAVE_POPUP_VA);
+    int rider = MEM32(scr + 0x474) == 0;
     s_options_quiet = 0;
     sub_00078D50_gen();
+    if (rider && (g_eax & 0xFF))
+        ssx3_AchSaveLoaded();
     if (s_options_quiet)
         ST8(scr + 0x49B, s_options_quiet);
 }
@@ -1085,6 +1090,7 @@ static void money_add(int amount)
         cash = INT32_MAX;
     ST32(cash_va, (uint32_t)(int32_t)cash);
     s_money_key_pending = 1;
+    ssx3_AchCheat("money");
 }
 
 /* B8: player 1's cash, once a frame -- every change with the screen it
@@ -3412,6 +3418,8 @@ void sub_0013FD20(void)
                 "a handplant attempt starts it over", n0, step0 + 1, step0 < 9 ? code[step0] : 0);
     }
     InterlockedExchange(&s_cheat_on_now, st == 1);
+    if (st == 1)
+        ssx3_AchCheat("boost");
 }
 
 /* AI rider (src/ai_rider.c, docs/AI-RIDER.md): the two producers of a
