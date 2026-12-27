@@ -89,13 +89,13 @@ read (found in the code and the save, not seen firing) / dropped (why).
 
 | # | Achievement | How | Points | Event name | State |
 |---|---|---|---|---|---|
-| 40 | **Shiny Things** | Pick up a collectible snowflake | 5 | `first_collectible` | working |
-| 41 | **Snowflake Sweep** | Pick up every collectible on one peak with one rider | 25 | `peak_collectibles` | working |
-| 42 | **Odd Jobs** | Complete a Big Challenge | 5 | `first_challenge` | working |
-| 43 | **Handy Person** | Complete 25 Big Challenges with one rider | 25 | `challenges_25` | working |
-| 44 | **Retail Therapy** | Buy something in the lodge | 5 | `first_purchase` | working |
-| 45 | **Pay Day** | Complete the Earnings goal of any peak | 10 | `earnings_goal` | working |
-| 46 | **Fully Tuned** | Raise every attribute of one rider to the maximum | 25 | `maxed_rider` | working |
+| 40 | **Shiny Things** | Pick up a collectible snowflake | 5 | `first_collectible` | seen |
+| 41 | **Snowflake Sweep** | Pick up every collectible on one peak with one rider | 25 | `peak_collectibles` | set |
+| 42 | **Odd Jobs** | Complete a Big Challenge | 5 | `first_challenge` | set |
+| 43 | **Handy Person** | Complete 25 Big Challenges with one rider | 25 | `challenges_25` | set |
+| 44 | **Retail Therapy** | Buy something in the lodge | 5 | `first_purchase` | seen |
+| 45 | **Pay Day** | Complete the Earnings goal of any peak | 10 | `earnings_goal` | set |
+| 46 | **Fully Tuned** | Raise every attribute of one rider to the maximum | 25 | `maxed_rider` | seen |
 | 47 | **Full Roster** | Win medals in Conquer the Mountain with five different riders | 25 | `medals_5_riders` | set |
 
 ### For the few (bonus: not needed for Mastered)
@@ -157,3 +157,6 @@ best scores per event, and the highest combo.
   (`first_uber`, `first_race`; a Single Event medal rightly gives nothing), slopestyle with and without cheats
   counted, no crash, about 0.7 us per step. Found and fixed: started through the PAL program, NTSC-U counted
   every session as a cheat.
+- 2026-12-27: collectibles, Big Challenges, the lodge, earnings, attributes (`ach_world.c`; one hook that only
+  looks, `sub_00168520`). Fair cash pays first: only a purchase that needed cash earned with a cheat is left
+  out. After the money key nothing that rider buys counts. A collectible taken with a cheat does not come back.

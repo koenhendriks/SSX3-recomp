@@ -40,6 +40,10 @@ void ssx3_AchMedalsFrame(void);                 /* events, medals, peaks, rivals
 void ssx3_AchTricksFrame(void);                 /* feats within one event */
 void ssx3_AchWorldFrame(void);                  /* collectibles, challenges, lodge, riders */
 
+/* ach_world.c: 1 = player 1's rider reached this goal of the peak (0-2) without cheats: goal 0 =
+ * Freeride (collectibles and Big Challenges), 1 = Earnings. Main thread. */
+int  ssx3_AchGoalFair(int peak, int goal);
+
 /* for the program around it */
 void ssx3_AchStart(void);                       /* main.c, once the save folder is known */
 void ssx3_AchShutdown(void);                    /* the process ends: what waits is written and sent */

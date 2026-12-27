@@ -27,8 +27,8 @@
  * CHEATS (ssx3_AchCheated): a medal won with one is in the save like any other, so it is marked
  * with what the rider had won fairly there before, and counts as that until it is won again without
  * a cheat. Marks are by the profile's name, the rider and the result. Cash earned or something found
- * in free ride with a cheat marks the rider's Earnings or Freeride goals not reached yet, for good:
- * they no longer count for a pass (the Race and Freestyle goals still do).
+ * in free ride with a cheat marks the rider's Earnings or Freeride goals not reached yet: they count
+ * for a pass once ach_world.c says that they would have been reached without it (ssx3_AchGoalFair).
  */
 #include "achievements.h"
 #include "recomp/gen/recomp_types.h"
@@ -291,6 +291,11 @@ static void changes(uint32_t slot, int r)
     for (i = 11; i <= 16; i++)
         if (taint >> i & 1)
             ssx3_AchMark(key("goal", r, i, 0));
+    for (i = 11; i <= 16; i++)
+        if ((s_r[r].cheat_goals & MEM32(rec + 0xF28)) >> i & 1 && ssx3_AchGoalFair((i - 11) % 3, (i - 11) / 3)) {
+            ssx3_AchUnmark(key("goal", r, i, 0));
+            s_r[r].cheat_goals &= ~BIT(i);
+        }
 }
 
 /* What a rider has won fairly, as bits of the enum. */
