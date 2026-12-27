@@ -150,5 +150,6 @@ best scores per event, and the highest combo.
 - 2026-12-27: medals and peaks (`ach_medals.c`). Descriptions follow the game's rules: only Conquer the
   Mountain stores medals; a peak's Race and Freestyle goals also need its rival and its peak challenge; the
   rider's record is per rider, so the totals are for one rider.
+- 2026-12-27: tricks within an event (`ach_tricks.c`), from the totals the game keeps for its Event Stats.
 - 2026-12-27: with `RECOMP_ACHIEVEMENTS=0` cheats are still marked, and `RECOMP_ACH_TEST_FIRE` only works
   in a run that keeps nothing.
