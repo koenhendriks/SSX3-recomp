@@ -49,7 +49,7 @@ enum {
     ID_PATH = 100, ID_BROWSE, ID_STATUS,
     ID_RES, ID_ASPECT, ID_MSAA, ID_ANISO, ID_DRAWDIST, ID_SHADOWS, ID_AUDIO, ID_PACING, ID_PACENOTE, ID_FRAMERATE, ID_HUDEDGES, ID_MENUSTRETCH, ID_FULLSCREEN, ID_CRT,
     ID_MBLUR, ID_CAM, ID_FPS, ID_HDTEX,
-    ID_SKIPINTRO, ID_FASTBOOT, ID_DEBUGMENU, ID_MONEY, ID_UPDATES, ID_LOGLEVEL,
+    ID_SKIPINTRO, ID_FASTBOOT, ID_DEBUGMENU, ID_MONEY, ID_UPDATES, ID_LOGLEVEL, ID_ACHPOPUPS,
     ID_PAD0, ID_PAD1, ID_PAD2, ID_PAD3, ID_KEYS,
     ID_LOGS, ID_RESET, ID_PLAY, ID_UPDATE, ID_CONTROLS, ID_ADVANCED, ID_SAVES,
     ID_TIMER = 1
@@ -348,6 +348,7 @@ static const struct { int id, combo; const char *key; int def; } k_settings[] = 
     {ID_SKIPINTRO, 0, "skip_intro", 1},
     {ID_FASTBOOT, 0, "fast_boot", 1},   {ID_DEBUGMENU, 0, "debug_menu", 0},
     {ID_MONEY, 0, "money_cheat", 0},    {ID_UPDATES, 0, "check_updates", 1},
+    {ID_ACHPOPUPS, 0, "ach_popups", 1},
 };
 #define NSETTINGS ((int)(sizeof k_settings / sizeof k_settings[0]))
 
@@ -586,6 +587,7 @@ static void play(void)
     SetEnvironmentVariableA("RECOMP_FAST_BOOT", setting(ID_FASTBOOT) ? NULL : "0");
     SetEnvironmentVariableA("RECOMP_DEBUG_MENU", setting(ID_DEBUGMENU) ? "1" : NULL);
     SetEnvironmentVariableA("RECOMP_MONEY_CHEAT", setting(ID_MONEY) ? "1" : NULL);
+    SetEnvironmentVariableA("RECOMP_ACH_POPUPS", setting(ID_ACHPOPUPS) ? NULL : "0");
     {
         int ll = setting(ID_LOGLEVEL);
         SetEnvironmentVariableA("RECOMP_LOG_LEVEL", ll >= 0 && ll < (int)(sizeof k_loglevel / sizeof k_loglevel[0])
@@ -1342,6 +1344,8 @@ static void build_advanced(void)
     LCHECK("Skip the intro movies", ID_SKIPINTRO, xb, yb);
     yb += 24;
     LCHECK("Fast boot (shorter title and hard-disk waits)", ID_FASTBOOT, xb, yb);
+    yb += 24;
+    LCHECK("Achievement pop-ups (F1 in game has the list)", ID_ACHPOPUPS, xb, yb);
     yb += 24;
     LCHECK("Debug mode: EA's quick-start menu", ID_DEBUGMENU, xb, yb);
     yb += 24;

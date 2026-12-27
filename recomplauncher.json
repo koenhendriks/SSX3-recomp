@@ -257,6 +257,15 @@
       "defaults": { "RECOMP_FAST_BOOT": "auto" }
     },
     {
+      "id": "ach_popups", "label": "Achievement pop-ups", "group": "Gameplay",
+      "help": "The game's own message when you unlock an achievement. F1 in game has the list.",
+      "choices": [
+        { "label": "On", "set": { "RECOMP_ACH_POPUPS": "auto" } },
+        { "label": "Off", "set": { "RECOMP_ACH_POPUPS": "0" } }
+      ],
+      "defaults": { "RECOMP_ACH_POPUPS": "auto" }
+    },
+    {
       "id": "audio", "label": "Audio output", "group": "Audio",
       "help": "5.1 surround is Windows only.",
       "choices": [
