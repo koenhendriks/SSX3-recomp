@@ -361,6 +361,16 @@ static int import_tree(const pchar *dir, const pchar *game_dir, const pchar *tre
     return 0;
 }
 
+/* The achievements the player has are beside the normal place's saves
+ * (achievements.c); the saves count without them, so a failure is only said. */
+static void import_achievements(const pchar *dir)
+{
+    pchar from[PATHS], to[PATHS];
+    if (default_system_dir(from) && join(from, from, P("ssx3-achievements.json")) && exists(from)
+            && join(to, dir, P("ssx3-achievements.json")) && !exists(to) && !copy_file(from, to))
+        log_msg(LOG_WARN, "SAVE", "the achievements could not be copied to the portable folder");
+}
+
 /* The system directory for xbox_path_init (UTF-8): the portable folder, or
  * NULL for the toolkit's own place. Only called without RECOMP_SYSTEM_DIR. */
 const char *ssx3_PortableSystemDir(const char *game_dir)
@@ -393,6 +403,7 @@ const char *ssx3_PortableSystemDir(const char *game_dir)
                         "where they were");
                 return NULL;
             }
+            import_achievements(dir);
 #ifdef _WIN32
             f = _wfopen(done, L"w");
 #else

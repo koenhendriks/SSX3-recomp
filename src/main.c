@@ -35,6 +35,7 @@
 #endif
 #include "log.h"
 #include "journal.h"
+#include "achievements.h"
 #include "xiso.h"          /* the toolkit's disc image reader */
 #ifdef _WIN32
 #include <windows.h>
@@ -185,6 +186,7 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 static void session_end(void)
 {
     static volatile int done;
+    ssx3_AchShutdown();
     log_drain();                        /* the pump has seen the [EXIT] line */
     if (!done) {
         done = 1;
@@ -1463,6 +1465,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         if (!(skip && skip[0] == '0')) {
             const char *poke = getenv("RECOMP_POKE");
             char buf[256];
+            if (poke && *poke)
+                ssx3_AchCheat("poke");      /* the run's own */
             snprintf(buf, sizeof buf, "%s%s0x%X:0", poke && *poke ? poke : "",
                      poke && *poke ? "," : "", VA(0x003083B8));
             _putenv_s("RECOMP_POKE", buf);
@@ -1676,6 +1680,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
                 n += (size_t)snprintf(list + n, sizeof list - n, "%s%s", i ? ", " : "", xbox_mods_name(i));
             log_msg(LOG_INFO, "SETTINGS", "asset mods: %s", xbox_mods_count() ? list : "none");
         }
+        ssx3_AchStart();
     }
 
     /* Step 5: Initialize kernel bridge (thunk table in Xbox memory) */

@@ -77,6 +77,13 @@ switch ($Cmd) {
         $env:RECOMP_LOG_LEVEL = "trace"
         # ...without the "Press F1" panel of a start's first 10 s.
         $env:RECOMP_MENU_HINT = "0"
+        # ...without achievement pop-ups, and with the unlocks in a file of this run
+        # directory, new at each start: never the player's. RECOMP_ACH_POPUPS='1' and
+        # RECOMP_ACH_FILE=<path> (kept from start to start) in -Env. Scripted input counts
+        # as a cheat, so nothing unlocks without RECOMP_ACH_ALLOW_CHEATS='1'.
+        $env:RECOMP_ACH_POPUPS = "0"
+        $env:RECOMP_ACH_FILE = Join-Path $work "achievements.json"
+        Remove-Item -Path "$($env:RECOMP_ACH_FILE)*" -ErrorAction SilentlyContinue
         # The emulated hard disk's partition images (and cache) per run
         # directory: instances booting together collided on one shared
         # Partition5.img and the loser quit to the dashboard.

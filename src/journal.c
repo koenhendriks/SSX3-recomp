@@ -233,7 +233,8 @@ static void settings_lines(void)
             env_or("RECOMP_INK_SHARPEN", "100"), env_or("RECOMP_INK_LINES", "100"));
     else
         ADD(" Ink & Color off,");
-    ADD(" debug menu %s, money key %s, log level %s",
+    ADD(" achievements %s, debug menu %s, money key %s, log level %s",
+        !env_on("RECOMP_ACHIEVEMENTS", 1) ? "off" : env_on("RECOMP_ACH_POPUPS", 1) ? "on" : "on without pop-ups",
         env_on("RECOMP_DEBUG_MENU", 0) ? "on" : "off", env_on("RECOMP_MONEY_CHEAT", 0) ? "on" : "off",
         log_level_name(log_level()));
     log_msg(LOG_INFO, "SETTINGS", "%s", buf);
