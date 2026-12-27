@@ -1023,19 +1023,26 @@ static int run_other_build(const char *xbe_path, int *code)
     return 1;
 }
 #elif defined(__linux__)
-/* The same on Linux (the AppImage has ssx3_recomp and ssx3_recomp_ntsc),
- * from the XBE as loaded, so a disc image works too. The other program takes
- * this one's place: same process, environment and output. Returns when these
- * are our files or there is no program for them. */
-static void run_other_build(const void *xbe, size_t size, char **argv)
+/* The same on Linux (the AppImage has ssx3_recomp and ssx3_recomp_ntsc). The
+ * other program takes this one's place: same process, environment and output,
+ * so before log_pump_start() puts a pipe on stderr. Returns when these are our
+ * files or there is no program for them. */
+static void run_other_build(const char *xbe_path, char **argv)
 {
+    void *xbe = NULL;
+    size_t size = 0;
     char path[1100], *slash;
     const char *name;
     uint32_t ent, e;
     ssize_t n;
-    if (size < 0x12C)
+    if (!load_xbe(xbe_path, &xbe, &size))       /* also from a disc image */
         return;
+    if (size < 0x12C) {
+        free(xbe);
+        return;
+    }
     memcpy(&ent, (const uint8_t *)xbe + 0x128, 4);
+    free(xbe);
     e = ent ^ 0xA8FC57ABu;
     if (e == YOUR_GAME_ENTRY_POINT || (ent ^ 0x94859D4Bu) == YOUR_GAME_ENTRY_POINT)
         return;
@@ -1504,6 +1511,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
             if (run_other_build(s_game_xbe, &code))
                 return code;
         }
+#elif defined(__linux__)
+        run_other_build(s_game_xbe, s_argv);
 #endif
 #ifdef _WIN32
         session_log_open(s_game_dir);
@@ -1522,9 +1531,6 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
             MessageBoxA(NULL, "default.xbe could not be read.", "SSX 3", MB_ICONERROR);
         return SSX3_EXIT_NO_XBE;
     }
-#ifdef __linux__
-    run_other_build(xbe_data, xbe_size, s_argv);
-#endif
     printf("XBE loaded: %zu bytes\n", xbe_size);
 #ifdef SSX3_AUTO_QUALITY
     {

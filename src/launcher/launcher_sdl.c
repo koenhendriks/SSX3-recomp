@@ -1019,6 +1019,7 @@ static int copy_saves(const char *from, const char *to, const char *tree)
         if (posix_spawnp(&pid, cp[0], NULL, NULL, cp, environ) != 0 || waitpid(pid, &rc, 0) < 0 || rc != 0)
             return 0;
     }
+    sync();                 /* on the disk before it gets the real name */
     if (rename(tmp, dst) != 0)
         return 0;
     fprintf(stderr, "launcher: saves copied from %s to %s\n", src, dst);
