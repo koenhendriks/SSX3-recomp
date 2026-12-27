@@ -1236,6 +1236,14 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         /* RECOMP_FPS above 60 (docs/HIGH-FPS.md): the images between the
          * game's frames get no motion blur -- with it on they would flicker. */
         const char *f = getenv("RECOMP_FPS"), *mb = getenv("RECOMP_MBLUR");
+#ifndef _WIN32
+        /* they reach the window through Direct3D shared textures only */
+        if (f && *f && atoi(f) != 60) {
+            fprintf(stderr, "[SETTINGS] RECOMP_FPS=%s ignored: frame rates other than 60 are Windows only\n", f);
+            _putenv_s("RECOMP_FPS", "60");
+            f = NULL;
+        }
+#endif
         if (f && *f && atoi(f) != 60 && mb && *mb && atof(mb) > 0.0) {
             _putenv_s("RECOMP_MBLUR", "0");
             fprintf(stderr, "[SETTINGS] motion blur off: it does not combine with RECOMP_FPS=%s\n", f);

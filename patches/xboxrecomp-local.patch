@@ -22911,10 +22911,10 @@ index cee70c0..a9e6652 100644
  
      gpu_present_shutdown();
 diff --git a/src/video/fb_present_sdl.c b/src/video/fb_present_sdl.c
-index b9b8c3e..704fd1d 100644
+index b9b8c3e..a2af77b 100644
 --- a/src/video/fb_present_sdl.c
 +++ b/src/video/fb_present_sdl.c
-@@ -1,466 +1,815 @@
+@@ -1,466 +1,828 @@
  /**
 - * Show the guest framebuffer in a window: the POSIX half of fb_present.c.
 - *
@@ -23125,7 +23125,8 @@ index b9b8c3e..704fd1d 100644
 +static uint32_t *s_hb[3];          /* back / middle / front by s_hb_role */
 +static int       s_hb_back = 0, s_hb_mid = 1, s_hb_front = 2;
 +static uint32_t  s_hi_w, s_hi_h;   /* size of the current s_hb set */
-+static uint32_t *s_hb_old[3];      /* the previous set, freed at the next resize */
++static uint32_t *s_hi_using;       /* the front buffer while the window thread draws from it */
++static int       s_hi_orphan;      /* resized meanwhile: that thread frees it */
 +static int       s_hi_new;
 +static double    s_hi_at;
 +static volatile int s_flip_gap_max_us;
@@ -23151,11 +23152,15 @@ index b9b8c3e..704fd1d 100644
 -        if (!n)
 +    pthread_mutex_lock(&s_hi_lock);
 +    if (w != s_hi_w || h != s_hi_h || !s_hb[0]) {
-+        /* The window thread may still be uploading from the old front
-+         * buffer: keep that set until the next resize. */
++        /* The window thread may still be drawing the overlays into the old
++         * front buffer and uploading it: it frees that one itself. (Keeping
++         * the old set until the next resize was not enough: at boot and in
++         * the F1 menu two resizes come within one upload.) */
 +        for (i = 0; i < 3; i++) {
-+            free(s_hb_old[i]);
-+            s_hb_old[i] = s_hb[i];
++            if (s_hb[i] && s_hb[i] == s_hi_using)
++                s_hi_orphan = 1;
++            else
++                free(s_hb[i]);
 +            s_hb[i] = (uint32_t *)malloc((size_t)w * h * 4);
 +        }
 +        if (!s_hb[0] || !s_hb[1] || !s_hb[2]) {
@@ -23201,13 +23206,13 @@ index b9b8c3e..704fd1d 100644
 +    uint32_t bpp, y;
 +
 +    if (!s_fb_running || !fb_va || !pitch)
++        return;
++    if (getenv("RECOMP_FB_VA"))
          return;
 -    __atomic_add_fetch(&s_in_present, 1, __ATOMIC_SEQ_CST);
 -    if (__atomic_load_n(&s_running, __ATOMIC_SEQ_CST))
 -        present_copy(fb_va, pitch);
 -    __atomic_sub_fetch(&s_in_present, 1, __ATOMIC_SEQ_CST);
-+    if (getenv("RECOMP_FB_VA"))
-+        return;
 +    next = (s_present_idx == 0) ? 1 : 0;
 +    if (!s_present[next]) {
 +        s_present[next] = (uint32_t *)calloc((size_t)s_fb_width * s_fb_height, 4);
@@ -23639,17 +23644,7 @@ index b9b8c3e..704fd1d 100644
 -        fprintf(stderr, "  [FBWIN] SDL video unavailable (%s); running headless\n",
 -                SDL_GetError());
 -        return guest_main();
-+    SDL_Texture *tex, *hi_tex = NULL;
-+    uint32_t hi_w = 0, hi_h = 0;
-+    double t0 = 0;
-+    int f0 = 0, shown_new = 0;
-+
-+    (void)unused;
-+    if (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0) {
-+        fprintf(stderr, "  [FBWIN] SDL video init failed: %s\n", SDL_GetError());
-+        s_fb_running = 0;
-+        return NULL;
-     }
+-    }
 -    /* Honor the same fullscreen environment setting as the Windows presenter. */
 -    Uint32 window_flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
 -    if (env_on("RECOMP_FULLSCREEN"))
@@ -23668,7 +23663,17 @@ index b9b8c3e..704fd1d 100644
 -            SDL_DestroyWindow(win);
 -        SDL_QuitSubSystem(FBWIN_SDL_SUBSYSTEMS);
 -        return guest_main();
--    }
++    SDL_Texture *tex, *hi_tex = NULL;
++    uint32_t hi_w = 0, hi_h = 0;
++    double t0 = 0;
++    int f0 = 0, shown_new = 0;
++
++    (void)unused;
++    if (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0) {
++        fprintf(stderr, "  [FBWIN] SDL video init failed: %s\n", SDL_GetError());
++        s_fb_running = 0;
++        return NULL;
+     }
 -    SDL_RenderSetLogicalSize(ren, (int)FB_W, (int)FB_H);
      {
 -        SDL_RendererInfo ri;
@@ -23728,6 +23733,15 @@ index b9b8c3e..704fd1d 100644
 +        fprintf(stderr, "  [FBWIN] window setup failed: %s\n", SDL_GetError());
 +        s_fb_running = 0;
 +        return NULL;
++    }
++    SDL_RenderSetLogicalSize(ren, (int)s_fb_width, (int)s_fb_height);
++    s_rgb = (uint32_t *)calloc((size_t)s_fb_width * s_fb_height, 4);
++    {
++        int ww, wh, pw, ph;
++        SDL_GetWindowSize(win, &ww, &wh);
++        SDL_GetRendererOutputSize(ren, &pw, &ph);
++        fprintf(stderr, "  [FBWIN] framebuffer window open (%dx%d points, %dx%d pixels)\n",
++                ww, wh, pw, ph);
      }
 -    s_frame_event = s_guest_done_event + 1;
 -    s_guest_main = guest_main;
@@ -23744,15 +23758,6 @@ index b9b8c3e..704fd1d 100644
 -        SDL_DestroyWindow(win);
 -        SDL_QuitSubSystem(FBWIN_SDL_SUBSYSTEMS);
 -        return guest_main();
-+    SDL_RenderSetLogicalSize(ren, (int)s_fb_width, (int)s_fb_height);
-+    s_rgb = (uint32_t *)calloc((size_t)s_fb_width * s_fb_height, 4);
-+    {
-+        int ww, wh, pw, ph;
-+        SDL_GetWindowSize(win, &ww, &wh);
-+        SDL_GetRendererOutputSize(ren, &pw, &ph);
-+        fprintf(stderr, "  [FBWIN] framebuffer window open (%dx%d points, %dx%d pixels)\n",
-+                ww, wh, pw, ph);
-+    }
 +    {
 +        const char *fs = getenv("RECOMP_FULLSCREEN");
 +        if (fs && *fs && *fs != '0')
@@ -23896,14 +23901,22 @@ index b9b8c3e..704fd1d 100644
 +                SDL_RenderSetLogicalSize(ren, (int)hi_w, (int)hi_h);
 +                fresh = 1;
 +            }
++            s_hi_using = front;
++            pthread_mutex_unlock(&s_hi_lock);
++            if (hi_tex && fresh) {
++                /* Only the front buffer is ours here, until the next swap. */
++                overlay_draw(front, hi_w, hi_h);
++                SDL_UpdateTexture(hi_tex, NULL, front, (int)(hi_w * 4));
++                shown_new++;
++            }
++            pthread_mutex_lock(&s_hi_lock);
++            s_hi_using = NULL;
++            if (s_hi_orphan) {
++                free(front);
++                s_hi_orphan = 0;
++            }
 +            pthread_mutex_unlock(&s_hi_lock);
 +            if (hi_tex) {
-+                /* Only the front buffer is ours here, until the next swap. */
-+                if (fresh) {
-+                    overlay_draw(front, hi_w, hi_h);
-+                    SDL_UpdateTexture(hi_tex, NULL, front, (int)(hi_w * 4));
-+                    shown_new++;
-+                }
 +                SDL_RenderClear(ren);
 +                SDL_RenderCopy(ren, hi_tex, NULL, NULL);
 +                SDL_RenderPresent(ren);
@@ -24026,8 +24039,8 @@ index b9b8c3e..704fd1d 100644
 +    pthread_mutex_unlock(&s_main_lock);
 +    if (want)
 +        fb_thread(NULL);
-+}
-+
+ }
+ 
 +void xbox_FramebufferMainThreadQuit(void)
 +{
 +    pthread_mutex_lock(&s_main_lock);
@@ -24057,12 +24070,12 @@ index b9b8c3e..704fd1d 100644
 +            s_fb_running = 0;
 +    }
 +#endif
- }
++}
 +void xbox_FramebufferSetFpsOverlay(int on) { s_overlay = on != 0; }
 +int  xbox_FramebufferFpsOverlayOn(void) { return fps_overlay_on(); }
 +void xbox_FramebufferSetFullscreen(int on) { s_fs_request = on != 0; }
 +int  xbox_FramebufferIsFullscreen(void) { return s_fullscreen; }
- 
++
  #endif /* !_WIN32 */
 +
 +/* A message shown for a few seconds under the FPS line (e.g. a setting

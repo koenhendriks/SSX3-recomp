@@ -118,6 +118,18 @@ static const struct item {
     [I_CLOSE]   = {"Close", NULL, NULL, 0, 0},
 };
 
+/* Rows that do something on this system: images between the game's frames
+ * need the Windows presenter's shared textures, 5.1 needs XAudio2. */
+static int row_works(int i)
+{
+#ifdef _WIN32
+    (void)i;
+    return 1;
+#else
+    return i != I_FRATE && i != I_AUDIO;
+#endif
+}
+
 static int s_val[I_COUNT];
 static int s_def[I_COUNT];              /* what the launcher's defaults come out as on this PC */
 static int s_inited, s_open, s_sel, s_release_wait;
@@ -331,10 +343,10 @@ static void save_defaults(void)
     int i, custom = 0;
     ini_path(ini, sizeof ini);
     for (i = 0; i < I_COUNT; i++)
-        if (k_items[i].ini && i != I_HDTEX && s_val[i] != s_def[i])
+        if (k_items[i].ini && row_works(i) && i != I_HDTEX && s_val[i] != s_def[i])
             custom = 1;
     for (i = 0; i < I_COUNT; i++) {
-        if (!k_items[i].ini)
+        if (!k_items[i].ini || !row_works(i))
             continue;
         /* all on their defaults: as defaults, so they stay automatic */
         snprintf(b, sizeof b, "%d", custom || i == I_HDTEX ? s_val[i] : k_items[i].def);
@@ -391,6 +403,8 @@ static void show(void)
     for (i = 0; i < I_COUNT && n < sizeof text - 80; i++) {
         const struct item *it = &k_items[i];
         const char *mark = i == s_sel ? ">" : "";
+        if (!row_works(i))
+            continue;
         if (i == I_SAVE)
             n += (size_t)snprintf(text + n, sizeof text - n, " \n");
         if (it->values)
@@ -567,7 +581,10 @@ void ssx3_SettingsMenuPoll(void)
             set_open(0);
             return;
         }
-        s_sel = (s_sel + I_COUNT * 4 + down - up) % I_COUNT;
+        for (; down > up; down--)
+            do s_sel = (s_sel + 1) % I_COUNT; while (!row_works(s_sel));
+        for (; up > down; up--)
+            do s_sel = (s_sel + I_COUNT - 1) % I_COUNT; while (!row_works(s_sel));
         while (left-- > 0)
             change(-1);
         while (right-- > 0)
