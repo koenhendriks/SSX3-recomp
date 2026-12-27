@@ -1,0 +1,4 @@
+Recomp Achievements, https://github.com/elripalda/RecompAchievements, commit 493eca8, library version 1.2.
+Unchanged copies of the files a game with its own events needs. Left out: the HTTP part for
+RetroAchievements (rl_ra_http.c), and of rcheevos all but src/runtime and src/util.
+Licences: LICENSE, sdk/third_party/rcheevos/LICENSE, sdk/third_party/cjson/LICENSE.

@@ -1,6 +1,6 @@
 # Release folder + zip for players: launcher.exe, ssx3_recomp.exe (PAL),
 # ssx3_recomp_ntsc.exe (NTSC-U, from the build in ..\ssx3-recomp-ntsc: see
-# docs\PORTS.md; -PalOnly leaves it out), LICENSE,
+# docs\PORTS.md; -PalOnly leaves it out), LICENSE, licenses\,
 # keys.example.ini, recomplauncher.json (for RecompLauncher), a short README
 # and hd-textures\ (Bl4ckH4nd's HD texture pack with its map, ~370 MB) -- no
 # game files (the player points the launcher at their own SSX 3 rip). Build
@@ -35,6 +35,13 @@ Copy-Item (Join-Path $root "keys.example.ini") $dir
 # RecompLauncher reads it at the top of the release, next to the exes (issue #43)
 Copy-Item (Join-Path $root "recomplauncher.json") $dir
 Copy-Item (Join-Path $root "LICENSE") (Join-Path $dir "LICENSE.txt")
+# The notices of the libraries in the program (third_party)
+$lic = Join-Path $dir "licenses"
+$rl = Join-Path $root "third_party\rl-achievements"
+New-Item -ItemType Directory -Force -Path $lic | Out-Null
+Copy-Item (Join-Path $rl "LICENSE") (Join-Path $lic "RecompAchievements.txt")
+Copy-Item (Join-Path $rl "sdk\third_party\rcheevos\LICENSE") (Join-Path $lic "rcheevos.txt")
+Copy-Item (Join-Path $rl "sdk\third_party\cjson\LICENSE") (Join-Path $lic "cJSON.txt")
 Copy-Item (Join-Path $root "docs\PLAYER-README.txt") (Join-Path $dir "README.txt")
 $hd = Join-Path $dir "hd-textures"
 New-Item -ItemType Directory -Force -Path $hd | Out-Null

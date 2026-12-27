@@ -326,6 +326,35 @@ void ssx3_WhereNow(char *out, size_t n)
         snprintf(out, n, "%s", state_words(vt));
 }
 
+/* For the achievements: the number of the event being ridden (17 = free ride),
+ * -1 the menus, -2 the debug menu, -3 anything else (loading). */
+int ssx3_RideNow(void)
+{
+    uint32_t app = MEM32(APP_PTR_VA), cur, vt = 0;
+    if (guest_ok(app) && guest_ok(cur = MEM32(app + 4)))
+        vt = MEM32(cur);
+    return vt == VA(0x00299D7C) ? (int)(MEM32(EVENT_ID_VA) & 0xFFFF) : vt == VA(0x00289618) ? -1
+        : vt == VA(0x0028825C) ? -2 : -3;
+}
+
+/* The same for the player's friends (achievements.c, RecompLauncher). 0 while
+ * the game is on its way from one to another. */
+int ssx3_PresenceNow(char *out, size_t n)
+{
+    uint32_t app = MEM32(APP_PTR_VA), cur, vt = 0, id = MEM32(EVENT_ID_VA);
+    if (guest_ok(app) && guest_ok(cur = MEM32(app + 4)))
+        vt = MEM32(cur);
+    if (vt == VA(0x00299D7C) && id < 17)
+        snprintf(out, n, "Peak %d, %s", k_events[id].peak, k_events[id].name);
+    else if (vt == VA(0x00299D7C))
+        snprintf(out, n, "Free ride");
+    else if (vt == VA(0x00289618))
+        snprintf(out, n, "In the menus");
+    else
+        return 0;
+    return 1;
+}
+
 void ssx3_GameStateStart(void)
 {
     const char *e = getenv("RECOMP_GAME_STATE");

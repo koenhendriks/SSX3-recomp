@@ -154,6 +154,31 @@ target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_BINARY_DIR})
 # Link against the xboxrecomp umbrella target (all 6 runtime libraries)
 target_link_libraries(${PROJECT_NAME} PRIVATE xboxrecomp)
 
+# Recomp Achievements (third_party/rl-achievements, docs/ACHIEVEMENTS.md): events
+# only, without its RetroAchievements part (RL_ACH_WITH_RA).
+set(RL_ACH_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/rl-achievements/sdk)
+file(GLOB RL_ACH_RCHEEVOS ${RL_ACH_DIR}/third_party/rcheevos/src/runtime/*.c
+                          ${RL_ACH_DIR}/third_party/rcheevos/src/util/*.c)
+add_library(rl_achievements STATIC ${RL_ACH_DIR}/src/rl_achievements.c ${RL_ACH_DIR}/src/rl_ra.c
+            ${RL_ACH_DIR}/third_party/cjson/cJSON.c ${RL_ACH_RCHEEVOS})
+target_compile_definitions(rl_achievements PRIVATE RC_DISABLE_LUA _CRT_SECURE_NO_WARNINGS)
+target_include_directories(rl_achievements PUBLIC ${RL_ACH_DIR}/include ${RL_ACH_DIR}/third_party/cjson
+                           PRIVATE ${RL_ACH_DIR}/third_party/rcheevos/include
+                                   ${RL_ACH_DIR}/third_party/rcheevos/src)
+if(NOT WIN32)
+    target_link_libraries(rl_achievements PUBLIC pthread m)
+endif()
+target_link_libraries(${PROJECT_NAME} PRIVATE rl_achievements)
+
+# The program's own copy of the achievement list
+set(ACH_JSON ${CMAKE_CURRENT_SOURCE_DIR}/achievements/ssx3-recomp.json)
+add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/ach_list.h
+    COMMAND ${CMAKE_COMMAND} -DJSON=${ACH_JSON} -DOUT=${CMAKE_BINARY_DIR}/ach_list.h
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/ach_list.cmake
+    DEPENDS ${ACH_JSON} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/ach_list.cmake
+    VERBATIM)
+target_sources(${PROJECT_NAME} PRIVATE ${CMAKE_BINARY_DIR}/ach_list.h)
+
 # Include paths for generated recomp headers
 target_include_directories(${PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -315,6 +340,15 @@ if(UNIX AND SSX3_VULKAN)
     add_executable(hf_pair_test tests/hf_pair_test.c src/vk/hf_pair.c)
     target_link_libraries(hf_pair_test PRIVATE m)
     add_test(NAME hf_pair_test COMMAND hf_pair_test)
+endif()
+
+# ctest: unlocks are kept, and a cheat gives none (tests/ach_test.c).
+if(UNIX AND NOT EMSCRIPTEN)
+    add_executable(ach_test tests/ach_test.c src/achievements.c ${CMAKE_BINARY_DIR}/ach_list.h)
+    target_include_directories(ach_test PRIVATE ${CMAKE_BINARY_DIR} src ${XBOXRECOMP_DIR}/src)
+    target_link_libraries(ach_test PRIVATE rl_achievements platform)
+    add_dependencies(ach_test ssx3_build_info)
+    add_test(NAME ach_test COMMAND ach_test)
 endif()
 
 # ── Game-specific additions ─────────────────────────────────────

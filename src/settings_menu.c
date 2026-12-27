@@ -13,7 +13,9 @@
  * only change what "Save as launcher defaults" writes to launcher.ini (the
  * launcher passes them on at the next Play). Every change is logged as
  * INFO [SETTINGS] "menu: ...". Polled from mark.c's input thread (50 ms).
+ * "Achievements: 12 of 50" opens a page of its own with the list.
  */
+#include "achievements.h"
 #include "log.h"
 #ifdef _WIN32
 #include <windows.h>
@@ -75,7 +77,8 @@ extern int ssx3_AutopilotOn(void);
 
 enum {
     I_RES, I_MSAA, I_ANISO, I_DRAW, I_SHADOWS, I_SHADOWQ, I_HDTEX, I_MBLUR, I_CRT, I_CAM,
-    I_HUD, I_MENUS, I_FPS, I_FULL, I_FRATE, I_AUDIO, I_LOG, I_BOOST, I_AUTO, I_SAVE, I_CLOSE, I_COUNT
+    I_HUD, I_MENUS, I_FPS, I_FULL, I_FRATE, I_AUDIO, I_LOG, I_BOOST, I_AUTO,
+    I_ACHPOP, I_ACH, I_SAVE, I_CLOSE, I_COUNT
 };
 
 static const char *const k_onoff[] = {"Off", "On"};
@@ -119,6 +122,8 @@ static const struct item {
     [I_LOG]     = {"Log detail", "log_level", k_log, 5, 0, 2},
     [I_BOOST]   = {"Boost cheat", NULL, k_onoff, 2, 0},
     [I_AUTO]    = {"Autopilot", NULL, k_onoff, 2, 0},
+    [I_ACHPOP]  = {"Achievement pop-ups", "ach_popups", k_onoff, 2, 0, 1},
+    [I_ACH]     = {"Achievements", NULL, NULL, 0, 0},
     [I_SAVE]    = {"Save as launcher defaults", NULL, NULL, 0, 0},
     [I_CLOSE]   = {"Close", NULL, NULL, 0, 0},
 };
@@ -127,6 +132,8 @@ static const struct item {
  * need the Windows presenter's shared textures, 5.1 needs XAudio2. */
 static int row_works(int i)
 {
+    if (i == I_ACHPOP || i == I_ACH)
+        return ssx3_AchOn();
 #ifdef _WIN32
     (void)i;
     return 1;
@@ -155,12 +162,14 @@ static const struct { const char *name, *values[6]; } k_file[I_COUNT] = {
     [I_FRATE]   = {"RECOMP_FPS", {"60", "120", "144", "165", "240", "0"}},
     [I_AUDIO]   = {"RECOMP_AUDIO_CHANNELS", {"2", "6"}},
     [I_LOG]     = {"RECOMP_LOG_LEVEL", {"error", "warn", "info", "debug", "trace"}},
+    [I_ACHPOP]  = {"RECOMP_ACH_POPUPS", {"0", "1"}},
 };
 
 static int s_val[I_COUNT];
 static int s_touched[I_COUNT];          /* changed in the menu since the last save */
 static int s_def[I_COUNT];              /* what the launcher's defaults come out as on this PC */
 static int s_inited, s_open, s_sel, s_release_wait;
+static int s_list = -1;                 /* the achievements page: the entry chosen, -1 = not up */
 static uint32_t s_pause_at;             /* tick to pause a live race at, 0 = none */
 static char s_status[64];
 
@@ -380,6 +389,7 @@ static void read_current(void)
     s_val[I_LOG] = i > LOG_ERROR ? 0 : LOG_ERROR - i;
     s_val[I_BOOST] = ssx3_BoostCheatKept();
     s_val[I_AUTO] = ssx3_AutopilotOn();
+    s_val[I_ACHPOP] = ssx3_AchPopupsOn();
     for (i = 0; i < I_COUNT; i++)
         s_def[i] = k_items[i].def;
     /* a setting nobody chose is the default, also where a slow PC got less */
@@ -486,10 +496,50 @@ static void apply(int i)
     case I_LOG:    log_set_level(LOG_ERROR - v); break;
     case I_BOOST:  if (ssx3_BoostCheatKept() != v) s_val[i] = ssx3_BoostCheatToggle(); break;
     case I_AUTO:   if (ssx3_AutopilotOn() != v) s_val[i] = ssx3_AutopilotToggle(); break;
+    case I_ACHPOP: ssx3_AchPopupsSet(v); break;
     default:       return;
     }
     log_msg(LOG_INFO, "SETTINGS", "menu: %s %s%s", k_items[i].label, k_items[i].values[s_val[i]],
             k_items[i].next_start ? " (from the next start)" : "");
+}
+
+/* The achievements page: the unlocked ones first, each with its title and points and what to do
+ * for it, the locked ones grey; when it was unlocked at the bottom for the chosen one. */
+#define LIST_ROWS 8
+static int list_count(void)
+{
+    int total;
+    ssx3_AchCount(&total, NULL, NULL);
+    return total;
+}
+
+static void show_list(void)
+{
+    char text[2048], note[64] = "";
+    struct ssx3_ach_info a;
+    int total, points, all, have = ssx3_AchCount(&total, &points, &all), first, row, i, k;
+    size_t n = (size_t)snprintf(text, sizeof text, "ACHIEVEMENTS: %d of %d, %d of %d points\n", have, total, points, all);
+    first = s_list - LIST_ROWS / 2;
+    if (first > total - LIST_ROWS)
+        first = total - LIST_ROWS;
+    if (first < 0)
+        first = 0;
+    for (row = k = 0; k < 2; k++)               /* the unlocked, then the locked */
+        for (i = 0; ssx3_AchInfo(i, &a); i++) {
+            const char *mark = row == s_list ? ">" : "", *grey = a.have ? "" : "~";
+            if (a.have == k)
+                continue;
+            if (row >= first && row < first + LIST_ROWS && n < sizeof text) {
+                n += (size_t)snprintf(text + n, sizeof text - n, "%s%s %-54s %3d\n%s%s   %s\n", mark, grey,
+                                      a.title, a.points, mark, grey, a.description);
+                if (row == s_list)
+                    snprintf(note, sizeof note, "%s", a.have ? a.note : "Not unlocked yet");
+            }
+            row++;
+        }
+    if (n < sizeof text)
+        snprintf(text + n, sizeof text - n, " \n%d of %d   %s\nUp/Down  Left/Right page  B or Esc back", s_list + 1, total, note);
+    xbox_FramebufferMenu(text);
 }
 
 static void show(void)
@@ -497,6 +547,10 @@ static void show(void)
     char text[2048];
     size_t n = 0;
     int i;
+    if (s_list >= 0) {
+        show_list();
+        return;
+    }
     n += (size_t)snprintf(text + n, sizeof text - n, "SETTINGS\n");
     for (i = 0; i < I_COUNT && n < sizeof text - 80; i++) {
         const struct item *it = &k_items[i];
@@ -508,6 +562,9 @@ static void show(void)
         if (it->values)
             n += (size_t)snprintf(text + n, sizeof text - n, "%s %-20s < %s >%s\n", mark, it->label,
                                   it->values[s_val[i]], it->next_start ? " (next start)" : "");
+        else if (i == I_ACH)
+            n += (size_t)snprintf(text + n, sizeof text - n, "%s %s: %d of %d\n", mark, it->label,
+                                  ssx3_AchCount(NULL, NULL, NULL), list_count());
         else
             n += (size_t)snprintf(text + n, sizeof text - n, "%s %s\n", mark, it->label);
     }
@@ -523,6 +580,8 @@ static void change(int dir)
     if (!it->values) {
         if (dir == 0 && s_sel == I_SAVE)
             save_defaults();
+        else if (dir == 0 && s_sel == I_ACH)
+            s_list = 0;
         else if (dir == 0 && s_sel == I_CLOSE)
             s_open = -1;                /* closed by the caller */
         return;
@@ -543,6 +602,7 @@ static void set_open(int on)
             refresh_live();
         }
         s_open = 1;
+        s_list = -1;
         s_status[0] = 0;
         xbox_InputSetBlocked(1);
         /* presses made while it was closed are not for the menu */
@@ -629,6 +689,9 @@ static void start_hint(void)
         xbox_FramebufferHint("Press F1 for settings\nController: Back + Start", 10000);
 }
 
+/* Up, or on its way: achievements.c keeps its pop-ups back. */
+int ssx3_SettingsMenuOpen(void) { return s_open; }
+
 /* From mark.c's input thread, every 50 ms. */
 void ssx3_SettingsMenuPoll(void)
 {
@@ -690,6 +753,13 @@ void ssx3_SettingsMenuPoll(void)
         esc += !!(press & XINPUT_GAMEPAD_B);
         if (!(up | down | left | right | enter | esc))
             return;
+        if (s_list >= 0) {
+            int last = list_count() - 1;
+            s_list += down - up + (right - left) * LIST_ROWS;
+            s_list = esc ? -1 : s_list < 0 ? 0 : s_list > last ? last : s_list;
+            show();
+            return;
+        }
         if (esc) {
             set_open(0);
             return;

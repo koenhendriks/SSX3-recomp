@@ -20,6 +20,7 @@
  * F8 (live.c) or RECOMP_AUTOPILOT=1 turns it on (kept on through every
  * event until F8 again). RECOMP_AUTOPILOT_GAIN / _PULL / _SIGN tune it.
  */
+#include "achievements.h"
 #include "log.h"
 #ifdef _WIN32
 #include <windows.h>
@@ -182,6 +183,7 @@ void ssx3_AutopilotStep(uint32_t r)
 
     if (!ssx3_AutopilotOn())
         return;
+    ssx3_AchCheat("pilot");
     if (s_boost_fill < 0) {
         const char *e = getenv("RECOMP_AUTOPILOT_BOOST");
         s_boost_fill = e && e[0] && e[0] != '0';
