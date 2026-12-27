@@ -376,9 +376,10 @@ void ssx3_AchCasual(const char *reason)
 
 void ssx3_AchSaveLoaded(void)
 {
-    InterlockedIncrement(&s_loads);
+    LONG n = InterlockedIncrement(&s_loads);
     if (!s_on)
         return;
+    log_msg(LOG_DEBUG, "ACH", "a rider's save was loaded (%ld)", (long)n);
     AcquireSRWLockExclusive(&s_lock);
     queue(Q_LOADED, -1, 0, "");
     ReleaseSRWLockExclusive(&s_lock);
