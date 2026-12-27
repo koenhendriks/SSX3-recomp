@@ -22,7 +22,8 @@
       "RECOMP_SYSTEM_DIR": "{data}/system",
       "RECOMP_KEYBOARD": "1",
       "RECOMP_KEYS": "{install}/keys.ini",
-      "RECOMP_MODS_DIR": "{install}/mods"
+      "RECOMP_MODS_DIR": "{install}/mods",
+      "RECOMP_SETTINGS": "{data}/settings.ini"
     }
   },
   "exit_codes": {
@@ -57,218 +58,242 @@
     { "id": "logs", "label": "Logs", "help": "One log per session. Press F12 in game to mark a problem, then send the newest log.", "open": "logs" },
     { "id": "mods", "label": "Open Mods Folder", "help": "Asset mods: one folder each, turned on by listing it in mods/load-order.txt (docs/MODS.md).", "open": "mods" }
   ],
+  "config": [{ "id": "main", "format": "ini", "file": [{ "path": "{data}/settings.ini" }] }],
   "groups": [{ "id": "Advanced", "advanced": true }],
   "settings": [
     {
-      "id": "resolution", "label": "Resolution", "group": "Display", "in": "args",
+      "id": "resolution", "label": "Resolution", "group": "Display",
       "help": "What the game draws at. Automatic is your monitor's height, or less on a PC too slow for that. 480p is the console's own.",
       "choices": [
-        { "label": "Automatic", "args": [] },
-        { "label": "Your monitor's height", "args": ["RECOMP_RES=monitor"] },
-        { "label": "480p (original)", "args": ["RECOMP_RES=480"] },
-        { "label": "720p", "args": ["RECOMP_RES=720"] },
-        { "label": "1080p", "args": ["RECOMP_RES=1080"] },
-        { "label": "1440p", "args": ["RECOMP_RES=1440"] },
-        { "label": "2160p (4K)", "args": ["RECOMP_RES=2160"] }
-      ]
+        { "label": "Automatic", "set": { "RECOMP_RES": "auto" } },
+        { "label": "Your monitor's height", "set": { "RECOMP_RES": "monitor" } },
+        { "label": "480p (original)", "set": { "RECOMP_RES": "480" } },
+        { "label": "720p", "set": { "RECOMP_RES": "720" } },
+        { "label": "1080p", "set": { "RECOMP_RES": "1080" } },
+        { "label": "1440p", "set": { "RECOMP_RES": "1440" } },
+        { "label": "2160p (4K)", "set": { "RECOMP_RES": "2160" } }
+      ],
+      "defaults": { "RECOMP_RES": "auto" }
     },
     {
-      "id": "aspect", "label": "Aspect ratio", "group": "Display", "in": "args",
+      "id": "aspect", "label": "Aspect ratio", "group": "Display",
       "help": "Widescreen in races; the menus stay 4:3 (see \"Menus fill the screen\"). Auto follows the window.",
       "choices": [
-        { "label": "Auto", "args": [] },
-        { "label": "16:9", "args": ["RECOMP_WIDESCREEN=16:9"] },
-        { "label": "21:9", "args": ["RECOMP_WIDESCREEN=21:9"] },
-        { "label": "32:9", "args": ["RECOMP_WIDESCREEN=32:9"] },
-        { "label": "4:3 (original)", "args": ["RECOMP_WIDESCREEN=0"] }
-      ]
+        { "label": "Auto", "set": { "RECOMP_WIDESCREEN": "auto" } },
+        { "label": "16:9", "set": { "RECOMP_WIDESCREEN": "16:9" } },
+        { "label": "21:9", "set": { "RECOMP_WIDESCREEN": "21:9" } },
+        { "label": "32:9", "set": { "RECOMP_WIDESCREEN": "32:9" } },
+        { "label": "4:3 (original)", "set": { "RECOMP_WIDESCREEN": "0" } }
+      ],
+      "defaults": { "RECOMP_WIDESCREEN": "auto" }
     },
     {
-      "id": "fullscreen", "label": "Window", "group": "Display", "in": "args",
+      "id": "fullscreen", "label": "Window", "group": "Display",
       "help": "Automatic is a window, or the full screen in Big Picture mode. F11 in game switches too.",
       "choices": [
-        { "label": "Automatic", "args": [] },
-        { "label": "Fullscreen", "args": ["RECOMP_FULLSCREEN=1"] },
-        { "label": "Windowed", "args": ["RECOMP_FULLSCREEN=0"] }
-      ]
+        { "label": "Automatic", "set": { "RECOMP_FULLSCREEN": "auto" } },
+        { "label": "Fullscreen", "set": { "RECOMP_FULLSCREEN": "1" } },
+        { "label": "Windowed", "set": { "RECOMP_FULLSCREEN": "0" } }
+      ],
+      "defaults": { "RECOMP_FULLSCREEN": "auto" }
     },
     {
-      "id": "pacing", "label": "Frame pacing", "group": "Display", "in": "args",
+      "id": "pacing", "label": "Frame pacing", "group": "Display",
       "help": "Auto paces each frame to the display. Variable refresh is for a G-Sync or FreeSync display set to 60 Hz.",
       "choices": [
-        { "label": "Auto", "args": [] },
-        { "label": "Variable refresh display", "args": ["RECOMP_PRESENT_TIMING=timed"] },
-        { "label": "Legacy: show frames when ready", "args": ["RECOMP_PRESENT_TIMING=legacy"] }
-      ]
+        { "label": "Auto", "set": { "RECOMP_PRESENT_TIMING": "auto" } },
+        { "label": "Variable refresh display", "set": { "RECOMP_PRESENT_TIMING": "timed" } },
+        { "label": "Legacy: show frames when ready", "set": { "RECOMP_PRESENT_TIMING": "legacy" } }
+      ],
+      "defaults": { "RECOMP_PRESENT_TIMING": "auto" }
     },
     {
-      "id": "framerate", "label": "Frame rate", "group": "Display", "in": "args",
+      "id": "framerate", "label": "Frame rate", "group": "Display",
       "help": "Windows only: the Linux version plays at 60. Above 60, extra frames are drawn between the game's own 60 (the game's speed is unchanged; one frame of extra delay; turns motion blur off; not at 480p). On a 144 or 165 Hz display without variable refresh, pick the display's rate.",
       "choices": [
-        { "label": "60 (the game's own)", "args": [] },
-        { "label": "120", "args": ["RECOMP_FPS=120"] },
-        { "label": "144", "args": ["RECOMP_FPS=144"] },
-        { "label": "165", "args": ["RECOMP_FPS=165"] },
-        { "label": "240 (needs a fast CPU)", "args": ["RECOMP_FPS=240"] },
-        { "label": "Unlimited", "args": ["RECOMP_FPS=0"] }
-      ]
+        { "label": "60 (the game's own)", "set": { "RECOMP_FPS": "auto" } },
+        { "label": "120", "set": { "RECOMP_FPS": "120" } },
+        { "label": "144", "set": { "RECOMP_FPS": "144" } },
+        { "label": "165", "set": { "RECOMP_FPS": "165" } },
+        { "label": "240 (needs a fast CPU)", "set": { "RECOMP_FPS": "240" } },
+        { "label": "Unlimited", "set": { "RECOMP_FPS": "0" } }
+      ],
+      "defaults": { "RECOMP_FPS": "auto" }
     },
     {
-      "id": "fps", "label": "Show FPS", "group": "Display", "in": "args",
+      "id": "fps", "label": "Show FPS", "group": "Display",
       "help": "The frame rate in the corner. F3 in game too.",
       "choices": [
-        { "label": "Off", "args": [] },
-        { "label": "On", "args": ["RECOMP_FPS_OVERLAY=1"] }
-      ]
+        { "label": "Off", "set": { "RECOMP_FPS_OVERLAY": "auto" } },
+        { "label": "On", "set": { "RECOMP_FPS_OVERLAY": "1" } }
+      ],
+      "defaults": { "RECOMP_FPS_OVERLAY": "auto" }
     },
     {
-      "id": "msaa", "label": "Anti-aliasing", "group": "Graphics", "in": "args",
+      "id": "msaa", "label": "Anti-aliasing", "group": "Graphics",
       "help": "Smooths jagged edges. Automatic is 4x, or less on a slow graphics card.",
       "choices": [
-        { "label": "Automatic", "args": [] },
-        { "label": "4x MSAA", "args": ["RECOMP_MSAA=4"] },
-        { "label": "Off", "args": ["RECOMP_MSAA=0"] },
-        { "label": "2x MSAA", "args": ["RECOMP_MSAA=2"] },
-        { "label": "8x MSAA", "args": ["RECOMP_MSAA=8"] }
-      ]
+        { "label": "Automatic", "set": { "RECOMP_MSAA": "auto" } },
+        { "label": "4x MSAA", "set": { "RECOMP_MSAA": "4" } },
+        { "label": "Off", "set": { "RECOMP_MSAA": "0" } },
+        { "label": "2x MSAA", "set": { "RECOMP_MSAA": "2" } },
+        { "label": "8x MSAA", "set": { "RECOMP_MSAA": "8" } }
+      ],
+      "defaults": { "RECOMP_MSAA": "auto" }
     },
     {
-      "id": "aniso", "label": "Texture filtering", "group": "Graphics", "in": "args",
+      "id": "aniso", "label": "Texture filtering", "group": "Graphics",
       "help": "Keeps the snow and the tracks sharp at shallow angles.",
       "choices": [
-        { "label": "16x anisotropic", "args": [] },
-        { "label": "Trilinear", "args": ["RECOMP_ANISO=0"] },
-        { "label": "4x anisotropic", "args": ["RECOMP_ANISO=4"] },
-        { "label": "8x anisotropic", "args": ["RECOMP_ANISO=8"] }
-      ]
+        { "label": "16x anisotropic", "set": { "RECOMP_ANISO": "auto" } },
+        { "label": "Trilinear", "set": { "RECOMP_ANISO": "0" } },
+        { "label": "4x anisotropic", "set": { "RECOMP_ANISO": "4" } },
+        { "label": "8x anisotropic", "set": { "RECOMP_ANISO": "8" } }
+      ],
+      "defaults": { "RECOMP_ANISO": "auto" }
     },
     {
-      "id": "draw_distance", "label": "Draw distance", "group": "Graphics", "in": "args",
+      "id": "draw_distance", "label": "Draw distance", "group": "Graphics",
       "help": "How far ahead the course is drawn. Automatic is far, or the original on a slow PC. F5 in game too.",
       "choices": [
-        { "label": "Automatic", "args": [] },
-        { "label": "Far (1.5x)", "args": ["RECOMP_DRAW_DIST=1.5"] },
-        { "label": "Original", "args": ["RECOMP_DRAW_DIST=1"] },
-        { "label": "Maximum (2x)", "args": ["RECOMP_DRAW_DIST=2"] }
-      ]
+        { "label": "Automatic", "set": { "RECOMP_DRAW_DIST": "auto" } },
+        { "label": "Far (1.5x)", "set": { "RECOMP_DRAW_DIST": "1.5" } },
+        { "label": "Original", "set": { "RECOMP_DRAW_DIST": "1" } },
+        { "label": "Maximum (2x)", "set": { "RECOMP_DRAW_DIST": "2" } }
+      ],
+      "defaults": { "RECOMP_DRAW_DIST": "auto" }
     },
     {
-      "id": "shadows", "label": "Shadows", "group": "Graphics", "in": "args",
+      "id": "shadows", "label": "Shadows", "group": "Graphics",
       "help": "Sharpness of the riders' shadows. F6 in game too.",
       "choices": [
-        { "label": "High (512x512)", "args": [] },
-        { "label": "Original (128x128)", "args": ["RECOMP_SHADOW_RES=1"] },
-        { "label": "Ultra (1024x1024)", "args": ["RECOMP_SHADOW_RES=8"] }
-      ]
+        { "label": "High (512x512)", "set": { "RECOMP_SHADOW_RES": "auto" } },
+        { "label": "Original (128x128)", "set": { "RECOMP_SHADOW_RES": "1" } },
+        { "label": "Ultra (1024x1024)", "set": { "RECOMP_SHADOW_RES": "8" } }
+      ],
+      "defaults": { "RECOMP_SHADOW_RES": "auto" }
     },
     {
-      "id": "hd_textures", "label": "HD textures", "group": "Graphics", "in": "args",
+      "id": "hd_textures", "label": "HD textures", "group": "Graphics",
       "help": "Bl4ckH4nd's HD texture pack, included. F4 in game too.",
       "choices": [
-        { "label": "On", "args": [] },
-        { "label": "Off", "args": ["RECOMP_HDTEX=0"] }
-      ]
+        { "label": "On", "set": { "RECOMP_HDTEX": "auto" } },
+        { "label": "Off", "set": { "RECOMP_HDTEX": "0" } }
+      ],
+      "defaults": { "RECOMP_HDTEX": "auto" }
     },
     {
-      "id": "hud_edges", "label": "HUD at the screen edges", "group": "Graphics", "in": "args",
+      "id": "hud_edges", "label": "HUD at the screen edges", "group": "Graphics",
       "help": "In widescreen, the race HUD moves out to the edges instead of staying in the 4:3 middle.",
       "choices": [
-        { "label": "On", "args": [] },
-        { "label": "Off", "args": ["RECOMP_HUD_EDGES=0"] }
-      ]
+        { "label": "On", "set": { "RECOMP_HUD_EDGES": "auto" } },
+        { "label": "Off", "set": { "RECOMP_HUD_EDGES": "0" } }
+      ],
+      "defaults": { "RECOMP_HUD_EDGES": "auto" }
     },
     {
-      "id": "menu_stretch", "label": "Menus fill the screen (stretched)", "group": "Graphics", "in": "args",
+      "id": "menu_stretch", "label": "Menus fill the screen (stretched)", "group": "Graphics",
       "help": "In widescreen, the 4:3 menus and loading screens are stretched instead of showing black bars. Races do not change.",
       "choices": [
-        { "label": "Off", "args": [] },
-        { "label": "On", "args": ["RECOMP_MENU_STRETCH=1"] }
-      ]
+        { "label": "Off", "set": { "RECOMP_MENU_STRETCH": "auto" } },
+        { "label": "On", "set": { "RECOMP_MENU_STRETCH": "1" } }
+      ],
+      "defaults": { "RECOMP_MENU_STRETCH": "auto" }
     },
     {
-      "id": "motion_blur", "label": "Motion blur", "group": "Graphics", "in": "args",
+      "id": "motion_blur", "label": "Motion blur", "group": "Graphics",
       "help": "Speed blur in races. Your own rider stays sharp.",
       "choices": [
-        { "label": "Off", "args": [] },
-        { "label": "On", "args": ["RECOMP_MBLUR=0.5"] }
-      ]
+        { "label": "Off", "set": { "RECOMP_MBLUR": "auto" } },
+        { "label": "On", "set": { "RECOMP_MBLUR": "0.5" } }
+      ],
+      "defaults": { "RECOMP_MBLUR": "auto" }
     },
     {
-      "id": "crt", "label": "CRT look", "group": "Graphics", "in": "args",
+      "id": "crt", "label": "CRT look", "group": "Graphics",
       "help": "Scanlines and a curved picture, like a TV of the time.",
       "choices": [
-        { "label": "Off", "args": [] },
-        { "label": "On", "args": ["RECOMP_CRT=1"] }
-      ]
+        { "label": "Off", "set": { "RECOMP_CRT": "auto" } },
+        { "label": "On", "set": { "RECOMP_CRT": "1" } }
+      ],
+      "defaults": { "RECOMP_CRT": "auto" }
     },
     {
-      "id": "camera", "label": "Race camera", "group": "Gameplay", "in": "args",
+      "id": "camera", "label": "Race camera", "group": "Gameplay",
       "help": "Modern: a smoother chase camera that leans into turns and widens with speed.",
       "choices": [
-        { "label": "Original", "args": [] },
-        { "label": "Modern", "args": ["RECOMP_CAM=1"] }
-      ]
+        { "label": "Original", "set": { "RECOMP_CAM": "auto" } },
+        { "label": "Modern", "set": { "RECOMP_CAM": "1" } }
+      ],
+      "defaults": { "RECOMP_CAM": "auto" }
     },
     {
-      "id": "language", "label": "Language", "group": "Gameplay", "in": "args",
+      "id": "language", "label": "Language", "group": "Gameplay",
       "help": "The language the PAL game is told the console uses.",
       "choices": [
-        { "label": "English", "args": [] },
-        { "label": "Français", "args": ["RECOMP_LANGUAGE=fr"] },
-        { "label": "Deutsch", "args": ["RECOMP_LANGUAGE=de"] },
-        { "label": "Español", "args": ["RECOMP_LANGUAGE=es"] }
-      ]
+        { "label": "English", "set": { "RECOMP_LANGUAGE": "auto" } },
+        { "label": "Français", "set": { "RECOMP_LANGUAGE": "fr" } },
+        { "label": "Deutsch", "set": { "RECOMP_LANGUAGE": "de" } },
+        { "label": "Español", "set": { "RECOMP_LANGUAGE": "es" } }
+      ],
+      "defaults": { "RECOMP_LANGUAGE": "auto" }
     },
     {
-      "id": "intro", "label": "Intro movies", "group": "Gameplay", "in": "args",
+      "id": "intro", "label": "Intro movies", "group": "Gameplay",
       "help": "The EA, THX and intro movies at start.",
       "choices": [
-        { "label": "Skip them", "args": [] },
-        { "label": "Play them", "args": ["RECOMP_SKIP_INTRO=0"] }
-      ]
+        { "label": "Skip them", "set": { "RECOMP_SKIP_INTRO": "auto" } },
+        { "label": "Play them", "set": { "RECOMP_SKIP_INTRO": "0" } }
+      ],
+      "defaults": { "RECOMP_SKIP_INTRO": "auto" }
     },
     {
-      "id": "fast_boot", "label": "Fast boot", "group": "Gameplay", "in": "args",
+      "id": "fast_boot", "label": "Fast boot", "group": "Gameplay",
       "help": "Shorter title and hard-disk check waits.",
       "choices": [
-        { "label": "On", "args": [] },
-        { "label": "Off", "args": ["RECOMP_FAST_BOOT=0"] }
-      ]
+        { "label": "On", "set": { "RECOMP_FAST_BOOT": "auto" } },
+        { "label": "Off", "set": { "RECOMP_FAST_BOOT": "0" } }
+      ],
+      "defaults": { "RECOMP_FAST_BOOT": "auto" }
     },
     {
-      "id": "audio", "label": "Audio output", "group": "Audio", "in": "args",
+      "id": "audio", "label": "Audio output", "group": "Audio",
       "help": "5.1 surround is Windows only.",
       "choices": [
-        { "label": "Stereo", "args": [] },
-        { "label": "5.1 surround", "args": ["RECOMP_AUDIO_CHANNELS=6"] }
-      ]
+        { "label": "Stereo", "set": { "RECOMP_AUDIO_CHANNELS": "auto" } },
+        { "label": "5.1 surround", "set": { "RECOMP_AUDIO_CHANNELS": "6" } }
+      ],
+      "defaults": { "RECOMP_AUDIO_CHANNELS": "auto" }
     },
     {
-      "id": "debug_menu", "label": "Debug mode", "group": "Advanced", "in": "args",
+      "id": "debug_menu", "label": "Debug mode", "group": "Advanced",
       "help": "EA's quick-start menu: press Start on the title screen.",
       "choices": [
-        { "label": "Off", "args": [] },
-        { "label": "On", "args": ["RECOMP_DEBUG_MENU=1"] }
-      ]
+        { "label": "Off", "set": { "RECOMP_DEBUG_MENU": "auto" } },
+        { "label": "On", "set": { "RECOMP_DEBUG_MENU": "1" } }
+      ],
+      "defaults": { "RECOMP_DEBUG_MENU": "auto" }
     },
     {
-      "id": "money_cheat", "label": "Money cheat", "group": "Advanced", "in": "args",
+      "id": "money_cheat", "label": "Money cheat", "group": "Advanced",
       "help": "For testing: the Home key gives 200,000 money.",
       "choices": [
-        { "label": "Off", "args": [] },
-        { "label": "On", "args": ["RECOMP_MONEY_CHEAT=1"] }
-      ]
+        { "label": "Off", "set": { "RECOMP_MONEY_CHEAT": "auto" } },
+        { "label": "On", "set": { "RECOMP_MONEY_CHEAT": "1" } }
+      ],
+      "defaults": { "RECOMP_MONEY_CHEAT": "auto" }
     },
     {
-      "id": "log_level", "label": "Log detail", "group": "Advanced", "in": "args",
+      "id": "log_level", "label": "Log detail", "group": "Advanced",
       "help": "Detailed is best for bug reports.",
       "choices": [
-        { "label": "Normal", "args": [] },
-        { "label": "Errors only", "args": ["RECOMP_LOG_LEVEL=error"] },
-        { "label": "Warnings and errors", "args": ["RECOMP_LOG_LEVEL=warn"] },
-        { "label": "Detailed", "args": ["RECOMP_LOG_LEVEL=debug"] },
-        { "label": "Everything (large logs)", "args": ["RECOMP_LOG_LEVEL=trace"] }
-      ]
+        { "label": "Normal", "set": { "RECOMP_LOG_LEVEL": "auto" } },
+        { "label": "Errors only", "set": { "RECOMP_LOG_LEVEL": "error" } },
+        { "label": "Warnings and errors", "set": { "RECOMP_LOG_LEVEL": "warn" } },
+        { "label": "Detailed", "set": { "RECOMP_LOG_LEVEL": "debug" } },
+        { "label": "Everything (large logs)", "set": { "RECOMP_LOG_LEVEL": "trace" } }
+      ],
+      "defaults": { "RECOMP_LOG_LEVEL": "auto" }
     }
   ]
 }

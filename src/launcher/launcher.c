@@ -24,6 +24,7 @@
 #include <commctrl.h>
 #include <shellapi.h>
 #include <shobjidl.h>
+#include <shlobj.h>
 #include <xinput.h>
 #include <winhttp.h>
 #include <stdio.h>
@@ -50,7 +51,7 @@ enum {
     ID_MBLUR, ID_CAM, ID_FPS, ID_HDTEX,
     ID_SKIPINTRO, ID_FASTBOOT, ID_DEBUGMENU, ID_MONEY, ID_UPDATES, ID_LOGLEVEL,
     ID_PAD0, ID_PAD1, ID_PAD2, ID_PAD3, ID_KEYS,
-    ID_LOGS, ID_RESET, ID_PLAY, ID_UPDATE, ID_CONTROLS, ID_ADVANCED,
+    ID_LOGS, ID_RESET, ID_PLAY, ID_UPDATE, ID_CONTROLS, ID_ADVANCED, ID_SAVES,
     ID_TIMER = 1
 };
 
@@ -536,7 +537,9 @@ static void play(void)
                        "SSX 3 - advanced settings", MB_OKCANCEL | MB_ICONWARNING) != IDOK)
         return;
     GetDlgItemTextA(s_wnd, ID_PATH, dir, sizeof dir);
-    /* The game's settings, inherited through the environment. */
+    /* The game's settings, inherited through the environment: these, not the
+     * file of RecompLauncher's game page (settings_file.c). */
+    SetEnvironmentVariableA("RECOMP_SETTINGS", NULL);
     SetEnvironmentVariableA("RECOMP_GAME_DIR", dir);
     SetEnvironmentVariableA("RECOMP_KEYBOARD", "1");
     /* unset = nobody chose it: the simple window */
@@ -645,6 +648,65 @@ static void open_logs(void)
         }
     }
     ShellExecuteA(s_wnd, "open", logs, NULL, NULL, SW_SHOWNORMAL);
+}
+
+/* The folder with the saves the game will load: `root`\\UDATA, and in it this
+ * game's own folder once there is one. 0 = no UDATA there. */
+static int saves_in(const WCHAR *root, WCHAR *out)
+{
+    WCHAR p[MAX_PATH], own[MAX_PATH];
+    DWORD a;
+    if (!*root || wcslen(root) > MAX_PATH - 24)
+        return 0;
+    swprintf(p, MAX_PATH, L"%ls\\UDATA", root);
+    a = GetFileAttributesW(p);
+    if (a == INVALID_FILE_ATTRIBUTES || !(a & FILE_ATTRIBUTE_DIRECTORY))
+        return 0;
+    swprintf(own, MAX_PATH, L"%ls\\4541003c", p);
+    a = GetFileAttributesW(own);
+    if (!GetFullPathNameW(a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) ? own : p,
+                          MAX_PATH, out, NULL))
+        return 0;
+    return 1;
+}
+
+/* Where the game looks, in its order (toolkit xbox_path_init, portable.c):
+ * RECOMP_SAVE_DIR; else the first with a UDATA folder of RECOMP_SYSTEM_DIR or
+ * the portable folder or %LOCALAPPDATA%\xboxrecomp, and the game folder. A
+ * portable folder without one gets a copy of the others' at the first start. */
+static void open_saves(void)
+{
+    WCHAR root[4][MAX_PATH], dir[MAX_PATH];
+    char game[MAX_PATH], port[MAX_PATH + 16];
+    DWORD n;
+    int i, own;
+    memset(root, 0, sizeof root);
+    n = GetEnvironmentVariableW(L"RECOMP_SAVE_DIR", root[0], MAX_PATH);
+    own = n > 0 && n < MAX_PATH;
+    if (!own) {
+        root[0][0] = 0;
+        n = GetEnvironmentVariableW(L"RECOMP_SYSTEM_DIR", root[1], MAX_PATH);
+        if (!n || n >= MAX_PATH) {
+            root[1][0] = 0;
+            snprintf(port, sizeof port, "%s\\portable", s_dir);
+            if (dir_exists(port))
+                MultiByteToWideChar(CP_ACP, 0, port, -1, root[1], MAX_PATH);
+            if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_LOCAL_APPDATA, NULL, 0, root[2]))
+                    && wcslen(root[2]) < MAX_PATH - 16)
+                wcscat(root[2], L"\\xboxrecomp");
+            else
+                root[2][0] = 0;
+        }
+        GetDlgItemTextA(s_wnd, ID_PATH, game, sizeof game);
+        MultiByteToWideChar(CP_ACP, 0, game, -1, root[3], MAX_PATH);
+    }
+    for (i = 0; i < 4; i++)
+        if (saves_in(root[i], dir)) {
+            ShellExecuteW(s_wnd, L"open", dir, NULL, NULL, SW_SHOWNORMAL);
+            return;
+        }
+    MessageBoxA(s_wnd, "No save files yet: the folder appears after the game has run once.", "SSX 3",
+                MB_ICONINFORMATION);
 }
 
 /* ---- controls (keys.ini) ------------------------------------------------- */
@@ -1194,8 +1256,10 @@ static void build_simple(void)
     add("BUTTON", "Play", BS_DEFPUSHBUTTON | WS_TABSTOP, ID_PLAY, x, y, w, 52, s_play);
     y += 66;
     add("BUTTON", "Show advanced", BS_PUSHBUTTON | WS_TABSTOP, ID_ADVANCED, x, y, 120, 28, s_font);
-    add("STATIC", "In game:  F1 settings   F11 fullscreen", SS_RIGHT, -1, x + 132, y + 6, w - 132, 20, s_font);
-    y += 44;
+    add("BUTTON", "Open save file folder", BS_PUSHBUTTON | WS_TABSTOP, ID_SAVES, x + w - 160, y, 160, 28, s_font);
+    y += 38;
+    add("STATIC", "In game:  F1 settings   F11 fullscreen", SS_CENTER, -1, x, y, w, 20, s_font);
+    y += 32;
     fit_window(w + 2 * x, y);
 }
 
@@ -1312,6 +1376,7 @@ static void build_advanced(void)
     y += 30;
     add("BUTTON", "Hide advanced", BS_PUSHBUTTON | WS_TABSTOP, ID_ADVANCED, 20, y, 130, 30, s_font);
     add("BUTTON", "Reset to defaults", BS_PUSHBUTTON | WS_TABSTOP, ID_RESET, 160, y, 130, 30, s_font);
+    add("BUTTON", "Open save file folder", BS_PUSHBUTTON | WS_TABSTOP, ID_SAVES, 300, y, 160, 30, s_font);
     add("BUTTON", "Play", BS_DEFPUSHBUTTON | WS_TABSTOP, ID_PLAY, 720, y, 120, 30, s_bold);
     y += 46;
     fit_window(860, y);
@@ -1372,6 +1437,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
             return 0;
         case ID_PLAY: if (s_game_ok) play(); return 0;
         case ID_LOGS: open_logs(); return 0;
+        case ID_SAVES: open_saves(); return 0;
         case ID_RESET: reset_settings(); return 0;
         case ID_CONTROLS: controls_open(); return 0;
         case ID_ADVANCED:       /* posted: the button is still in its click */

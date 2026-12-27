@@ -32,6 +32,11 @@ extern int xbox_FramebufferKeyPresses(int vk);
 extern int xbox_FramebufferKeyDown(int vk);
 extern void xbox_FramebufferMenu(const char *text);
 extern void xbox_FramebufferOsd(const char *text);
+extern void xbox_FramebufferHint(const char *text, unsigned ms);
+extern int ssx3_SettingsFileOn(void);                /* settings_file.c */
+extern void ssx3_SettingsFileGet(const char *want, char *out, size_t n);
+extern int ssx3_SettingsFileSet(const char *const *names, const char *const *values, int count);
+extern int ssx3_PastBoot(void);                      /* game_state.c */
 extern void xbox_FramebufferSetFpsOverlay(int on);
 extern int xbox_FramebufferFpsOverlayOn(void);
 extern void xbox_FramebufferSetFullscreen(int on);
@@ -130,7 +135,30 @@ static int row_works(int i)
 #endif
 }
 
+/* The same settings in RecompLauncher's file (settings_file.c): the values as
+ * recomplauncher.json has them, in the order of k_items[].values. A default is
+ * written as "auto". Keep the two in step. */
+static const struct { const char *name, *values[6]; } k_file[I_COUNT] = {
+    [I_RES]     = {"RECOMP_RES", {"auto", "480", "720", "1080", "1440", "2160"}},
+    [I_MSAA]    = {"RECOMP_MSAA", {"0", "2", "4", "8"}},
+    [I_ANISO]   = {"RECOMP_ANISO", {"0", "4", "8", "16"}},
+    [I_DRAW]    = {"RECOMP_DRAW_DIST", {"1", "1.5", "2"}},
+    [I_SHADOWQ] = {"RECOMP_SHADOW_RES", {"1", "4", "8"}},
+    [I_HDTEX]   = {"RECOMP_HDTEX", {"0", "1"}},
+    [I_MBLUR]   = {"RECOMP_MBLUR", {"0", "0.5"}},
+    [I_CRT]     = {"RECOMP_CRT", {"0", "1"}},
+    [I_CAM]     = {"RECOMP_CAM", {"0", "1"}},
+    [I_HUD]     = {"RECOMP_HUD_EDGES", {"0", "1"}},
+    [I_MENUS]   = {"RECOMP_MENU_STRETCH", {"0", "1"}},
+    [I_FPS]     = {"RECOMP_FPS_OVERLAY", {"0", "1"}},
+    [I_FULL]    = {"RECOMP_FULLSCREEN", {"0", "1"}},
+    [I_FRATE]   = {"RECOMP_FPS", {"60", "120", "144", "165", "240", "0"}},
+    [I_AUDIO]   = {"RECOMP_AUDIO_CHANNELS", {"2", "6"}},
+    [I_LOG]     = {"RECOMP_LOG_LEVEL", {"error", "warn", "info", "debug", "trace"}},
+};
+
 static int s_val[I_COUNT];
+static int s_touched[I_COUNT];          /* changed in the menu since the last save */
 static int s_def[I_COUNT];              /* what the launcher's defaults come out as on this PC */
 static int s_inited, s_open, s_sel, s_release_wait;
 static uint32_t s_pause_at;             /* tick to pause a live race at, 0 = none */
@@ -272,6 +300,38 @@ static int pick(const int *list, int n, int v)
     return best;
 }
 
+/* What a setting is when the file says "auto". */
+static int file_default(int i)
+{
+    const char *e;
+    float d;
+    switch (i) {
+    case I_RES:  return 0;
+    case I_FULL: return (e = getenv("RECOMPLAUNCHER_MODE")) != NULL && !strcmp(e, "bigpicture");
+    case I_MSAA: return ssx3_AutoPicked("RECOMP_MSAA") ? pick(k_msaa_n, 4, env_int("RECOMP_MSAA", 4)) : k_items[i].def;
+    case I_DRAW:
+        if (!ssx3_AutoPicked("RECOMP_DRAW_DIST") || !(e = getenv("RECOMP_DRAW_DIST")))
+            return k_items[i].def;
+        d = (float)atof(e);
+        return d < 1.25f ? 0 : d < 1.75f ? 1 : 2;
+    default:     return k_items[i].def;
+    }
+}
+
+/* What the file says a setting is, -1 = a value the menu does not have. */
+static int file_index(int i)
+{
+    char v[64];
+    int k;
+    ssx3_SettingsFileGet(k_file[i].name, v, sizeof v);
+    if (!strcmp(v, "auto") || (i == I_RES && !strcmp(v, "monitor")))
+        return file_default(i);
+    for (k = 0; k < k_items[i].count; k++)
+        if (!strcmp(v, k_file[i].values[k]))
+            return k;
+    return -1;
+}
+
 /* The values in use now: what the launcher passed, or the live state. */
 static void read_current(void)
 {
@@ -288,6 +348,8 @@ static void read_current(void)
                                   /* launcher.exe's simple window: always Auto */
                                   || GetPrivateProfileIntA("launcher", "advanced", 1, ini) == 0))
         s_val[I_RES] = 0;
+    if (ssx3_SettingsFileOn() && (i = file_index(I_RES)) >= 0)
+        s_val[I_RES] = i;
     s_val[I_MSAA] = pick(k_msaa_n, 4, env_int("RECOMP_MSAA", 4));
     s_val[I_ANISO] = pick(k_aniso_n, 4, env_int("RECOMP_ANISO", 16));
     ssx3_DrawDist(&dd, &dd_now);
@@ -343,10 +405,40 @@ static void refresh_live(void)
     }
 }
 
+/* Started by RecompLauncher: into the file its game page shows. Only what is
+ * not already so there, so a "monitor" or a value of the player's own stays. */
+static void save_to_file(void)
+{
+    const char *names[I_COUNT], *values[I_COUNT];
+    int i, k, n = 0;
+    for (i = 0; i < I_COUNT; i++) {
+        if (!k_file[i].name || !row_works(i))
+            continue;
+        k = file_index(i);
+        if (!s_touched[i] && (k < 0 || k == s_val[i]))
+            continue;
+        names[n] = k_file[i].name;
+        values[n++] = s_val[i] == file_default(i) ? "auto" : k_file[i].values[s_val[i]];
+    }
+    if (n && !ssx3_SettingsFileSet(names, values, n)) {
+        snprintf(s_status, sizeof s_status, "Could not save the settings");
+        log_msg(LOG_WARN, "SETTINGS", "menu: %s could not be written", getenv("RECOMP_SETTINGS"));
+        return;
+    }
+    memset(s_touched, 0, sizeof s_touched);
+    snprintf(s_status, sizeof s_status, "Saved to your launcher's settings");
+    for (i = 0; i < n; i++)
+        log_msg(LOG_INFO, "SETTINGS", "menu: saved %s=%s for RecompLauncher", names[i], values[i]);
+}
+
 static void save_defaults(void)
 {
     char ini[MAX_PATH], b[16];
     int i, custom = 0;
+    if (ssx3_SettingsFileOn()) {
+        save_to_file();
+        return;
+    }
     ini_path(ini, sizeof ini);
     for (i = 0; i < I_COUNT; i++)
         if (k_items[i].ini && row_works(i) && i != I_HDTEX && s_val[i] != s_def[i])
@@ -436,6 +528,7 @@ static void change(int dir)
         return;
     }
     s_val[s_sel] = (s_val[s_sel] + (dir < 0 ? it->count - 1 : 1)) % it->count;
+    s_touched[s_sel] = 1;
     apply(s_sel);
 }
 
@@ -524,6 +617,18 @@ static unsigned pad_buttons(void) { return xbox_InputHostButtons(); }
 
 #define PAD_COMBO (XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_START)
 
+/* The first 10 s of every start: how to open the menu. RECOMP_MENU_HINT=0 =
+ * not (live.ps1: scripted runs compare pictures). */
+static void start_hint(void)
+{
+    static int done;
+    if (done || !ssx3_PastBoot())
+        return;
+    done = 1;
+    if (env_on("RECOMP_MENU_HINT", 1))
+        xbox_FramebufferHint("Press F1 for settings\nController: Back + Start", 10000);
+}
+
 /* From mark.c's input thread, every 50 ms. */
 void ssx3_SettingsMenuPoll(void)
 {
@@ -545,7 +650,9 @@ void ssx3_SettingsMenuPoll(void)
             xbox_InputSetBlocked(0);
         }
     }
+    start_hint();
     if (toggle) {
+        xbox_FramebufferHint(NULL, 0);          /* found it */
         set_open(!s_open);
         return;
     }

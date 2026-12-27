@@ -52,6 +52,7 @@ Steam Deck, or Steam on any PC
 Where your files are
   ~/.local/share/ssx3-recomp (or $XDG_DATA_HOME/ssx3-recomp):
     saves/         your saves: copy this folder to keep or move them
+                   ("Open save files" in the launcher opens it)
     launcher.ini   settings       keys.ini   keys and buttons, if you make one
     mods/          asset mods     (keys.example.ini shows how)
     logs/          one log per session, and the F12 pictures

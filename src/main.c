@@ -1219,6 +1219,7 @@ int recomp_dispatch_init(void);
  * ignored, as before. */
 static void args_to_env(int argc, char **argv)
 {
+    extern void ssx3_SettingsFileLoad(void);        /* settings_file.c */
     int i;
     for (i = 1; i < argc && argv; i++) {
         const char *a = argv[i], *eq = a ? strchr(a, '=') : NULL;
@@ -1230,6 +1231,7 @@ static void args_to_env(int argc, char **argv)
         name[n] = 0;
         _putenv_s(name, eq + 1);
     }
+    ssx3_SettingsFileLoad();        /* RECOMP_SETTINGS: what is not set yet */
 }
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,

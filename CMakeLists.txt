@@ -91,6 +91,7 @@ set(GAME_SOURCES
     src/portable.c
     src/live.c
     src/settings_menu.c
+    src/settings_file.c
     src/autopilot.c
     src/ai_rider.c
     src/hud_place.c

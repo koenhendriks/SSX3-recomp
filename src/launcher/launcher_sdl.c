@@ -988,12 +988,12 @@ static void open_mods(void)
     }
 }
 
-#if !defined(__APPLE__)
 /* The game's title folder: UDATA and TDATA are per title, and the source
  * build's default place (~/.local/share/xboxrecomp) is shared by all titles
  * made with the toolkit. */
 #define TITLE_DIR "4541003c"
 
+#if !defined(__APPLE__)
 /* Copies from/<tree>/4541003c to to/<tree>/4541003c, whole or not at all:
  * into a temporary name first, renamed when cp reports no error. The modes
  * are not copied (a game folder can be read-only). 1 = copied. */
@@ -1096,6 +1096,7 @@ static void settings_to_env(void)
     /* --play has no window: the main display then. */
     int have_dm = SDL_GetDesktopDisplayMode(s_win ? SDL_GetWindowDisplayIndex(s_win) : 0, &dm) == 0 && dm.h > 0;
 
+    env_set("RECOMP_SETTINGS", NULL);       /* these, not RecompLauncher's page (settings_file.c) */
     env_set("RECOMP_GAME_DIR", s_path);
     env_set("RECOMP_KEYBOARD", "1");
     if (s_res > 0) {
@@ -1194,8 +1195,8 @@ static void play(void)
         settings_to_env();
     } else {
         const char *keys = getenv("RECOMP_KEYS");
-        if (gaming_mode() && !getenv("RECOMP_FULLSCREEN"))
-            env_set("RECOMP_FULLSCREEN", "1");
+        if (gaming_mode())                  /* full screen, unless the player chose (main.c) */
+            env_set("RECOMPLAUNCHER_MODE", "bigpicture");
         if (keys && !file_exists(keys))
             env_set("RECOMP_KEYS", NULL);       /* keys.ini in the data folder, beside its example */
     }
@@ -1270,6 +1271,46 @@ static void open_logs(void)
 #endif
         spawn_detached(argv);
     }
+}
+
+/* The saves the game will load: in the data folder once it has them, else
+ * where saves_setup copies them from (or, without one, where the toolkit and
+ * portable.c look, in that order). */
+static void open_saves(void)
+{
+    const char *sd = getenv("RECOMP_SAVE_DIR"), *sys = getenv("RECOMP_SYSTEM_DIR");
+    const char *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
+    char root[3][PATH_MAX + 32], dir[PATH_MAX + 64];
+    int i, n = 0;
+    if (sd && *sd) {
+        snprintf(root[n++], sizeof root[0], "%s", sd);
+    } else {
+        if (s_data[0])
+            snprintf(root[n++], sizeof root[0], "%s/saves", s_data);
+        else if (!(sys && *sys))
+            snprintf(root[n++], sizeof root[0], "%s/portable", s_dir);
+        if (sys && *sys)
+            snprintf(root[n++], sizeof root[0], "%s", sys);
+        else if (xdg && *xdg)
+            snprintf(root[n++], sizeof root[0], "%s/xboxrecomp", xdg);
+        else
+            snprintf(root[n++], sizeof root[0], "%s/.local/share/xboxrecomp", home ? home : "");
+        snprintf(root[n++], sizeof root[0], "%s", s_path);
+    }
+    for (i = 0; i < n; i++) {
+        snprintf(dir, sizeof dir, "%s/UDATA/" TITLE_DIR, root[i]);
+        if (root[i][0] && dir_exists(dir)) {
+#if defined(__APPLE__)
+            char *argv[] = { "open", dir, NULL };
+#else
+            char *argv[] = { "xdg-open", dir, NULL };
+#endif
+            spawn_detached(argv);
+            return;
+        }
+    }
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "SSX 3",
+                             "No save files yet: the folder appears after the game has run once.", s_win);
 }
 
 /* ---- drawing ------------------------------------------------------------- */
@@ -1685,9 +1726,11 @@ static int draw_form(int *want_play)
         SDL_RenderFillRect(s_ren, &r);
     }
     y = footer_y + (FOOTER_H - 32) / 2;
-    if (button(L, y, 110, 32, "Open logs", 0, 1))
+    if (button(L, y, 90, 32, "Open logs", 0, 1))
         open_logs();
-    if (button(L + 120, y, 150, 32, "Reset to defaults", 0, 1))
+    if (button(L + 98, y, 130, 32, "Open save files", 0, 1))
+        open_saves();
+    if (button(L + 236, y, 144, 32, "Reset to defaults", 0, 1))
         reset_settings();
     if (button(WIN_W - L - 130, y, 130, 32, "Play", 1, s_game_ok) && s_game_ok)
         *want_play = 1;

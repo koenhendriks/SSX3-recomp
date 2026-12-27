@@ -65,7 +65,7 @@ In this repo:
 | `src/main.c` | Host entry (from the template). Fills in SSX 3's entry point, registers the D3D fence mirror, sets the runtime env defaults SSX 3 needs (see below), starts the thread dumper. |
 | `src/ssx3_overrides.c` | Hand-written replacements for generated functions (`--exclude-manual` skips their bodies) + bring-up tracing wrappers. |
 | `src/recomp_manual.c` | Template file; `recomp_lookup_manual` routes indirect calls to `ssx3_lookup_trace`. Do not use its `extern uint32_t g_eax` — see gotchas. |
-| `src/settings_menu.c` | In-game settings menu (F1 / Back+Start, 2026-12-06): the launcher's runtime-changeable settings on a toolkit overlay (`xbox_FramebufferMenu`). Render settings go through `ssx3_LiveRender` (vkr_backend.c) and are applied at the next flip (`vkr_live_*` in vkr.c; resolution/MSAA/motion blur/CRT rebuild the target). Game input is blocked while open (toolkit `xbox_InputSetBlocked`; pad injects still pass) and a running race is paused with an injected Start. "Save as launcher defaults" writes `launcher.ini` next to the exe. Shadow quality (offscreen targets keyed by size) and audio output are next-start only. Test: `live.ps1 key -Key 0x70` opens it; scripted runs need `RECOMP_KEYBOARD=1` for keys to reach the game. |
+| `src/settings_menu.c` | In-game settings menu (F1 / Back+Start, 2026-12-06): the launcher's runtime-changeable settings on a toolkit overlay (`xbox_FramebufferMenu`). Render settings go through `ssx3_LiveRender` (vkr_backend.c) and are applied at the next flip (`vkr_live_*` in vkr.c; resolution/MSAA/motion blur/CRT rebuild the target). Game input is blocked while open (toolkit `xbox_InputSetBlocked`; pad injects still pass) and a running race is paused with an injected Start. "Save as launcher defaults" writes `launcher.ini` next to the exe. Shadow quality (offscreen targets keyed by size) and audio output are next-start only. Test: `live.ps1 key -Key 0x70` opens it; scripted runs need `RECOMP_KEYBOARD=1` for keys to reach the game. `start_hint()` shows "Press F1 for settings" for 10 s once past boot (toolkit `xbox_FramebufferHint`; `RECOMP_MENU_HINT=0` = off, as live.ps1 sets). |
 | `src/thread_dump.c` | `RECOMP_THREAD_DUMP_SECS=N`: native stack + guest registers of every thread. |
 | `tools/build.bat` | MSVC + Ninja release build (Windows), `[jobs]` arg, default 16. |
 | `tools/run.ps1` | Run with stdout/stderr capture, timeout kill, `-Watchdog N`, `-ThreadDump N`, `-Env @{...}`. |
@@ -1122,8 +1122,16 @@ All env defaults are set in `src/main.c` only when unset, so a run can override 
   directly: RECOMP_GAME_DIR = the player's folder, RECOMP_SAVE_DIR /
   RECOMP_SYSTEM_DIR under {data} (= <install>\recompdata, also passed as
   RECOMPLAUNCHER_DATA, where main.c then puts logs\), keys.ini and mods\
-  from the install. Its settings are the launcher's, passed as
-  `RECOMP_<NAME>=<value>` arguments (main.c args_to_env). launcher.exe skips
+  from the install. Its settings are the launcher's, kept since 2026-12-27 in
+  {data}/settings.ini ("config"; RECOMP_SETTINGS names it), lines of
+  `RECOMP_<NAME>=<value>` with "auto" = the game's default: its page writes
+  them before a start and reads them again when the game closes.
+  src/settings_file.c loads them (arguments and environment go first), and
+  F1's "Save as launcher defaults" writes only what differs there
+  (settings_menu.c k_file[], the values of recomplauncher.json: keep the two in
+  step). launcher.exe / launcher clear RECOMP_SETTINGS and use launcher.ini.
+  Before, choices were `RECOMP_<NAME>=<value>` arguments (main.c args_to_env,
+  still accepted), which the game could not write back. launcher.exe skips
   its update check when RECOMPLAUNCHER is set. Keep the file's settings in
   step with launcher.c when one is added or renamed.
   LINUX (2026-12-27): it unpacks the AppImage (no APPIMAGE variable) and starts

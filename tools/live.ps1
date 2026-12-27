@@ -75,6 +75,8 @@ switch ($Cmd) {
         # the test scripts read [HUD], [GLITCH], [UI] ... lines.
         # -Env @{RECOMP_LOG_LEVEL='info'} for a player's log.
         $env:RECOMP_LOG_LEVEL = "trace"
+        # ...without the "Press F1" panel of a start's first 10 s.
+        $env:RECOMP_MENU_HINT = "0"
         # The emulated hard disk's partition images (and cache) per run
         # directory: instances booting together collided on one shared
         # Partition5.img and the loser quit to the dashboard.

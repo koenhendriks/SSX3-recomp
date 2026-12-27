@@ -64,6 +64,7 @@ HD textures
   them off.
 
 Where are my saves?
+  "Open save file folder" in the launcher opens the folder.
   In a folder named UDATA in %LOCALAPPDATA%\xboxrecomp (paste that in the
   address bar of a folder window). Every new version finds them there, also
   when you unzip it into a new folder. If you played v0.2.8 or older they are

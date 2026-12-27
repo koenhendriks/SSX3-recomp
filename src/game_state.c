@@ -301,6 +301,15 @@ int ssx3_InGameNow(void)
     return guest_ok(app) && guest_ok(cur = MEM32(app + 4)) && MEM32(cur) == VA(0x00299D7C);
 }
 
+/* Past the boot: an intro movie or a menu is up. */
+int ssx3_PastBoot(void)
+{
+    uint32_t app = MEM32(APP_PTR_VA), cur, vt = 0;
+    if (guest_ok(app) && guest_ok(cur = MEM32(app + 4)))
+        vt = MEM32(cur);
+    return vt && vt != VA(0x0029AD1C);
+}
+
 /* Where the game is, in words, for the player mark (mark.c): the top-level
  * state, and the event when in game. */
 void ssx3_WhereNow(char *out, size_t n)

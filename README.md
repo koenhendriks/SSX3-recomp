@@ -69,9 +69,10 @@ on Linux. Install SSX3-recomp there, pick your SSX 3 in its Easy Setup (the disc
 image, `.iso`, or the folder with `default.xbe` and `data`; PAL for the best
 experience, NTSC-U is in beta), and press Play. The game starts at once, without
 its own launcher in between, on the stable defaults of that launcher's normal
-window. The settings on the game's page change them (passed as
-`RECOMP_<NAME>=<value>` arguments), and so does F1 in game while you play. From
-Big Picture mode the game starts in full screen.
+window. The settings on the game's page change them, and so does F1 in game while
+you play: **Save as launcher defaults** there puts your choices on the game's page
+too, for the next start (both are in `recompdata/settings.ini`). From Big Picture
+mode the game starts in full screen.
 
 Under RecompLauncher everything the game writes goes in the install's
 `recompdata` folder: saves in `recompdata/saves/UDATA`, the emulated hard
@@ -217,6 +218,7 @@ why, the F1 menu shows it, and a setting you choose is never changed.
 | `RECOMP_DRAW_DIST` | automatic: `1.5` | view distance in races, times the original (`1` = original, up to `2`) |
 | `RECOMP_HUD_EDGES` | `1` | widescreen: the race HUD at the screen edges instead of the 4:3 middle (`0` = middle); `RECOMP_HUD_MARGIN` insets it (% of the way) |
 | `RECOMP_MENU_STRETCH` | `0` | `1` = menus fill the screen in widescreen: the 4:3 menus, loading screens, movies, station prompts and pause menu are stretched over the whole width instead of black bars at the sides (the riders in the menus keep their proportions; races do not change). Also in the F1 menu |
+| `RECOMP_MENU_HINT` | `1` | `0` = no "Press F1 for settings" panel in the first 10 seconds |
 | `RECOMP_SHADOW_RES` | `4` | rider shadow maps drawn on the GPU at this times 128x128 (`1`, `4`, `8`; `0` = the old software path) |
 | `RECOMP_FAST_BOOT` | `4` | the title's intro wait and the "Checking hard disk" screen run this many times faster (`0` = off); boot to the main menu ~4.6 s instead of ~12.7 s |
 | `RECOMP_LOAD_OPTIONS` | `1` | the newest saved options (settings and all high scores) are loaded at start, as on the PlayStation 2; `0` = only by hand in Options, Save/Load, as on the Xbox |
@@ -269,7 +271,9 @@ closes it; opening it during a race pauses the game. Shadow quality, frame
 rate and audio output are listed too but take effect from the next start. **Save as
 launcher defaults** writes the choices to `launcher.ini`, so the launcher
 starts with them next time (opening with its advanced settings when they are
-not the defaults). On Linux it has no frame rate and audio output lines.
+not the defaults); started from RecompLauncher they go to the settings on its game
+page instead. On Linux it has no frame rate and audio output lines. For the first
+10 seconds a small panel tells how to open the menu (`RECOMP_MENU_HINT=0`: not).
 
 <img src="docs/screenshots/54-settings-menu-16x9.jpg" width="760" alt="The in-game settings menu over a paused race, Frame rate 144 selected">
 
@@ -324,6 +328,7 @@ Your saves are a folder named `UDATA`, in the first of these that has it:
 2. Your game folder (beside `default.xbe`), if you played v0.2.8 or older.
 
 RecompLauncher keeps them in the install's `recompdata\saves` instead.
+**Open save file folder** in the launcher (Linux: Open save files) opens the one in use.
 
 **Everything in one folder.** To keep saves, emulated hard disk and (on
 Windows) logs with the program instead, make a folder named `portable` beside `launcher.exe`. The
