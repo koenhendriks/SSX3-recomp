@@ -121,6 +121,47 @@ void sub_0025BD81(void)
 }
 
 /*
+ * The pad's capabilities (XAPI's XInputGetCapabilities, XPP): a USB request,
+ * a wait of 50 ms for it (sub_00281137: ecx = device, edx = request, event),
+ * and on a timeout a cancel. The cancel does not look whether the request
+ * finished in the meantime: it then goes on the driver's cancel list with no
+ * transfer descriptors left, and the driver frees the queue's end and follows
+ * a freed descriptor: a pad that is dead for the whole session (the keyboard
+ * too), or a crash in sub_0027F718 about 2 s after the start. The console's
+ * pad answers in a few ms; here a busy PC (a first start, compiling
+ * pipelines) could take longer than the 50. The emulated pad always answers:
+ * wait up to 2 s for it first, and cancel only after that.
+ */
+extern void sub_00281137_gen(void);
+
+void sub_00281137(void)
+{
+    uint32_t dev = g_ecx, request = g_edx, sp = g_esp, event = MEM32(sp + 4), due;
+    recomp_func_t wait = recomp_lookup_kernel(MEM32(VA(0x00281C98)));   /* KeWaitForSingleObject */
+    if (wait) {
+        g_esp -= 8;
+        due = g_esp;
+        ST32(due, (uint32_t)-20000000);     /* 2 s, relative, in 100 ns */
+        ST32(due + 4, 0xFFFFFFFFu);
+        PUSH32(g_esp, due);
+        PUSH32(g_esp, 0);
+        PUSH32(g_esp, 0);
+        PUSH32(g_esp, 0);
+        PUSH32(g_esp, event);
+        PUSH32(g_esp, VA(0x00281164));
+        wait();
+        g_esp = sp;
+        if (g_eax == 0) {               /* answered: return (one argument) */
+            g_esp += 8;
+            return;
+        }
+    }
+    g_ecx = dev;
+    g_edx = request;
+    sub_00281137_gen();
+}
+
+/*
  * Lens flare occlusion (sub_001F8760, called only by LensFX's sub_00152A70):
  * polls D3D's GetVisibilityTestResult up to 1M times until the GPU has
  * written the report, so the main thread waits every frame for the executor

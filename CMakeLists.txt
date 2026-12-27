@@ -210,11 +210,12 @@ if(EMSCRIPTEN)
     target_compile_definitions(${PROJECT_NAME} PRIVATE SSX3_VULKAN=1)
 elseif(SSX3_VULKAN)
     add_subdirectory(src/vk ${CMAKE_BINARY_DIR}/vk)
-    target_sources(${PROJECT_NAME} PRIVATE src/vk/vkr_backend.c src/vk/hf_pair.c src/vk/vkr_hdtex.c)
+    target_sources(${PROJECT_NAME} PRIVATE src/vk/vkr_backend.c src/vk/hf_pair.c src/vk/vkr_hdtex.c
+                   src/auto_quality.c)
     target_include_directories(${PROJECT_NAME} PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/vk ${XBOXRECOMP_DIR}/src/kernel)
     target_link_libraries(${PROJECT_NAME} PRIVATE vkr)
-    target_compile_definitions(${PROJECT_NAME} PRIVATE SSX3_VULKAN=1)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE SSX3_VULKAN=1 SSX3_AUTO_QUALITY=1)
 endif()
 
 # MSVC-specific: large address aware, increase section limit for big generated files

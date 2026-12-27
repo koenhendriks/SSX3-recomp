@@ -37,7 +37,7 @@ the scripts below.
 
 <img src="docs/screenshots/51-launcher.png" width="520" alt="The launcher: game folder, connected controllers, the Controls button, the HD textures box, a large Play button and Show advanced">
 
-<sub>The launcher. Everything it does not show runs on the tested defaults: your monitor's resolution and shape, 60 FPS, 4x anti-aliasing, 16x texture filtering, 1.5x draw distance, high shadows.</sub>
+<sub>The launcher. Everything it does not show runs on the tested defaults: your monitor's resolution and shape, 60 FPS, 4x anti-aliasing, 16x texture filtering, 1.5x draw distance, high shadows. On a slow PC it takes less by itself.</sub>
 
 **Show advanced** opens every other setting (resolution, frame rate, graphics,
 audio, debug options, logs; [picture](docs/screenshots/55-launcher-advanced.png)).
@@ -174,12 +174,17 @@ the modern camera and the update check. `tools/play.sh` starts the game
 directly with the defaults.
 
 The launcher's choices are these environment variables (each can also be
-passed as an argument, `ssx3_recomp.exe RECOMP_MSAA=8`):
+passed as an argument, `ssx3_recomp.exe RECOMP_MSAA=8`). Resolution,
+anti-aliasing and draw distance that nobody chose are **automatic**: the
+defaults below, or less on an integrated or small (under 7 GB) graphics card
+too slow for them, and the original draw distance on a slow processor with four
+cores or fewer. The log's `[SETTINGS] automatic` line says what was picked and
+why, the F1 menu shows it, and a setting you choose is never changed.
 
 | Setting | Default | |
 |---|---|---|
 | `RECOMP_WIDESCREEN` | `auto` | `auto` = the window's shape (your monitor's at start, then follows resizes); `16:9`, `21:9`, any `W:H`; `0` = original 4:3 |
-| `RECOMP_RES` | monitor height | internal resolution as a height (`1080`, `1440`, `2160`) or `480` for the original |
+| `RECOMP_RES` | automatic: monitor height | internal resolution as a height (`1080`, `1440`, `2160`) or `480` for the original; `monitor` = the monitor's height on a slow PC too |
 | `RECOMP_SKIP_INTRO` | `1` | `0` plays the EA/THX/intro movies |
 | `RECOMP_GPU` | Vulkan | `sw` = the software rasteriser (reference/fallback) |
 | `RECOMP_PRESENT_FILTER` | linear | `point` for sharp pixels |
@@ -191,13 +196,14 @@ passed as an argument, `ssx3_recomp.exe RECOMP_MSAA=8`):
 | `RECOMP_MONEY_CHEAT` | `0` | `1` = for testing: each Home key press gives player 1's rider 200,000 cash (spendable cash only; the career total earned is left alone) |
 | `RECOMP_GAME_DIR` | `game` | the folder with `default.xbe` and `data\` |
 | `RECOMP_ANISO` | `16` | anisotropic filtering (`0` = trilinear); the game's textures also get mip chains (`RECOMP_TEX_MIPS=0` turns those off) |
-| `RECOMP_DRAW_DIST` | `1.5` | view distance in races, times the original (`1` = original, up to `2`) |
+| `RECOMP_DRAW_DIST` | automatic: `1.5` | view distance in races, times the original (`1` = original, up to `2`) |
 | `RECOMP_HUD_EDGES` | `1` | widescreen: the race HUD at the screen edges instead of the 4:3 middle (`0` = middle); `RECOMP_HUD_MARGIN` insets it (% of the way) |
 | `RECOMP_MENU_STRETCH` | `0` | `1` = menus fill the screen in widescreen: the 4:3 menus, loading screens, movies, station prompts and pause menu are stretched over the whole width instead of black bars at the sides (the riders in the menus keep their proportions; races do not change). Also in the F1 menu |
 | `RECOMP_SHADOW_RES` | `4` | rider shadow maps drawn on the GPU at this times 128x128 (`1`, `4`, `8`; `0` = the old software path) |
 | `RECOMP_FAST_BOOT` | `4` | the title's intro wait and the "Checking hard disk" screen run this many times faster (`0` = off); boot to the main menu ~4.6 s instead of ~12.7 s |
 | `RECOMP_AUDIO_CHANNELS` | `2` | `6` = 5.1 surround output (the game mixes front, centre and rear speakers; Windows); stereo uses a proper downmix |
-| `RECOMP_MSAA` | `4` | anti-aliasing: `0` off, `2`, `4`, `8` samples (as far as the GPU goes); cut-out edges (trees, fences) are smoothed too |
+| `RECOMP_MSAA` | automatic: `4` | anti-aliasing: `0` off, `2`, `4`, `8` samples (as far as the GPU goes); cut-out edges (trees, fences) are smoothed too |
+| `RECOMP_AUTO_QUALITY` | `1` | `0` = the defaults on a slow PC too |
 | `RECOMP_HDTEX` | `hd-textures` | the HD texture pack (Bl4ckH4nd's, see below) and its `ssx3_map.txt`; `0` = off |
 | `RECOMP_HDTEX_PRELOAD` | `1` | the HD pack is read into memory in the background at start (~170 MB), so a texture seen for the first time does not wait for the disk; `0` = read each file at first use |
 | `RECOMP_FPS30` | `0` | `1` = keep the game's own 30 FPS stretches (split screen, Metro-City's tunnel); by default they render at 60 |

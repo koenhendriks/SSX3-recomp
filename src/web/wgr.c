@@ -256,6 +256,13 @@ uint32_t vkr_tex_generation(VkrContext *c) { return c->tex_gen; }
 /* The live HD-texture switch empties the cache; the web build has no HD
  * textures, so there is nothing to make again. */
 void vkr_tex_purge(VkrContext *c) { (void)c; }
+int vkr_tex_short(const VkrContext *c) { (void)c; return 0; }
+
+void vkr_mem_info(const VkrContext *c, uint32_t *textures, uint32_t *image_mb)
+{
+    *textures = c->ntexs;
+    *image_mb = (uint32_t)(c->tex_bytes >> 20);
+}
 
 void vkr_info(VkrContext *c, uint32_t *w, uint32_t *h, uint32_t *msaa, uint64_t *tex_bytes)
 {

@@ -41,24 +41,6 @@ static double now_ms(void)
 #endif
 }
 
-extern double g_vkr_alloc_ms;
-extern unsigned g_vkr_allocs;
-
-static void stats_tick(void)
-{
-    static double last;
-    double t = now_ms();
-    if (!last) last = t;
-    if (t - last < 1000.0)
-        return;
-    fprintf(stderr, "[VKRSTAT] draws %u tex-creates %u flips %u | ms/s: draw-total %.0f lookup+hash %.0f"
-            " decode+upload %.0f (decode %.0f, hd+create %.0f, of it %u vkAllocateMemory %.0f) vkr_draw %.0f flip %.0f\n", s_n[0], s_n[1], s_n[2],
-            s_t[0], s_t[1], s_t[2], s_t[6], s_t[7], g_vkr_allocs, g_vkr_alloc_ms, s_t[3], s_t[4]);
-    g_vkr_alloc_ms = 0; g_vkr_allocs = 0;
-    memset(s_t, 0, sizeof s_t); memset(s_n, 0, sizeof s_n);
-    last = t;
-}
-
 #include "nv2a_exec_backend.h"
 #include "nv2a_vsh_interp.h"
 #include "hf_pair.h"
@@ -100,6 +82,27 @@ _Static_assert(sizeof(VkrVertex) == sizeof(Nv2aVshOutput),
 #define PRIM_POLYGON        10
 
 static VkrContext *s_vk;
+
+extern double g_vkr_alloc_ms;
+extern unsigned g_vkr_allocs;
+
+static void stats_tick(void)
+{
+    static double last;
+    double t = now_ms();
+    uint32_t ntex, mb;
+    if (!last) last = t;
+    if (t - last < 1000.0)
+        return;
+    vkr_mem_info(s_vk, &ntex, &mb);
+    fprintf(stderr, "[VKRSTAT] draws %u tex-creates %u flips %u | ms/s: draw-total %.0f lookup+hash %.0f"
+            " decode+upload %.0f (decode %.0f, hd+create %.0f, of it %u vkAllocateMemory %.0f) vkr_draw %.0f flip %.0f"
+            " | %u textures, images %u MB\n", s_n[0], s_n[1], s_n[2],
+            s_t[0], s_t[1], s_t[2], s_t[6], s_t[7], g_vkr_allocs, g_vkr_alloc_ms, s_t[3], s_t[4], ntex, mb);
+    g_vkr_alloc_ms = 0; g_vkr_allocs = 0;
+    memset(s_t, 0, sizeof s_t); memset(s_n, 0, sizeof s_n);
+    last = t;
+}
 static volatile int s_hf_cut_dump;      /* high FPS, RECOMP_HF_DUMP_CUT: dump around the next cut */
 static uint32_t s_w, s_h, s_zmax;
 static int s_dirty;                     /* drawn since the last flip */
@@ -763,6 +766,8 @@ static int is_rt(uint32_t off)
     return 0;
 }
 
+#define TEX_STANDIN 0x8000000000000000ull    /* key bit: the game's texture while its HD one cannot be made */
+
 /* Bind the texture stages the combiners use. */
 static void bind_textures(VkrDrawState *st)
 {
@@ -811,6 +816,12 @@ static void bind_textures(VkrDrawState *st)
         tex = is_rt(ti.offset) && !ti.cube ? vkr_offscreen_tex(s_vk, ti.offset) : NULL;
         if (!tex)
             tex = vkr_tex_find(s_vk, ti.hash);
+        if (!tex && vkr_tex_short(s_vk)) {
+            /* the graphics card is full: the texture it has in the HD one's place, or none */
+            tex = vkr_tex_find(s_vk, ti.hash ^ TEX_STANDIN);
+            if (!tex)
+                continue;
+        }
         if (s_stats) s_t[1] += now_ms() - t0;
         if (!tex) {
             double t1 = s_stats ? now_ms() : 0;
@@ -828,14 +839,16 @@ static void bind_textures(VkrDrawState *st)
                 VkrTex *old = NULL;
                 if (!rt && !ti.cube && hdtex_active()) {
                     /* HD replacement / texture dump (vkr_hdtex.c). One that
-                     * cannot be made this frame: the game's pixels under a
-                     * key nothing looks up, so the next frame tries again. */
+                     * cannot be made this frame: the game's pixels under
+                     * another key, so the next draw tries again. */
                     uint64_t pk = hdtex_key(px, ti.width, ti.height);
                     int r;
                     hdtex_dump(pk, ti.offset, now_ms(), px, ti.width, ti.height, ti.format);
                     r = hdtex_get(s_vk, pk, ti.hash, &tex);
-                    if (r < 0)
-                        key = ti.hash ^ 0x8000000000000000ull;
+                    if (r < 0) {
+                        key = ti.hash ^ TEX_STANDIN;
+                        tex = vkr_tex_find(s_vk, key);
+                    }
                 }
                 if (rt)
                     for (j = 0; j < s_nrt_tex; j++)
@@ -843,7 +856,7 @@ static void bind_textures(VkrDrawState *st)
                             && s_rt_tex[j].h == ti.height)
                             old = s_rt_tex[j].tex;
                 if (tex)
-                    ;                   /* the HD replacement */
+                    ;                   /* the HD replacement, or what stands in for it */
                 else if (old && vkr_tex_update(s_vk, old, ti.hash, px))
                     tex = old;
                 else {
@@ -1647,9 +1660,9 @@ static double rider_w(double m[4][4], const double p[3])
 
 static void scene_flip(void)
 {
-    static double prev[4][4], prev_eye[3], speed;
+    static double prev[4][4], prev_eye[3], speed, t_prev, ticks = 1.0;
     static int have_prev;
-    double me[4][4], pe[4][4], inv[4][4], step;
+    double me[4][4], pe[4][4], inv[4][4], step, dt = now_ms() - t_prev;
     VkrScene sc;
     int r, k;
     if (!s_cam.valid) {
@@ -1660,6 +1673,13 @@ static void scene_flip(void)
         return;
     s_scene_sent = 1;
     memset(&sc, 0, sizeof sc);
+    /* A PC that cannot keep up skips frames, and what moved between two
+     * shown ones is then two, three, ... 60ths of a second: as long a blur
+     * as at 60 FPS all the same, not one that smears the picture more the
+     * lower the frame rate. (Averaged: single frames' times are uneven.) */
+    t_prev += dt;
+    ticks += (fmin(fmax(dt * 60.0 / 1000.0, 1.0), 12.0) - ticks) * 0.2;
+    sc.shutter = ticks > 1.1 ? (float)(1.0 / ticks) : 1.0f;
     for (r = 0; r < 4; r++) {
         for (k = 0; k < 3; k++) me[r][k] = s_cam.m[r][k];
         me[r][3] = s_cam.m[r][0] * s_cam.eye[0] + s_cam.m[r][1] * s_cam.eye[1]
@@ -1695,7 +1715,7 @@ static void scene_flip(void)
             dir[k] = (s_cam.eye[k] - prev_eye[k]) / step * 1e5;
         if (cam_project(me, dir, &gx, &gy)) {
             sc.foe[0] = (float)gx; sc.foe[1] = (float)gy;
-            sc.speed = (float)speed;
+            sc.speed = (float)speed * sc.shutter;
         }
     }
     {
@@ -1741,9 +1761,9 @@ static void scene_flip(void)
         if (tr < 0) tr = getenv("RECOMP_MBLUR_TRACE") != NULL;
         wpx = fmax(wpx, s_mb_px);
         if (tr && now_ms() - last > 1000.0) {
-            fprintf(stderr, "[MBLUR] speed %.1f/frame (%.0f km/h at 60 Hz), reprojection max %.2f px,"
+            fprintf(stderr, "[MBLUR] speed %.1f/frame (%.0f km/h at 60 Hz), reprojection max %.2f px, of it %.2f blurred,"
                     " pass at draw %u of %u; rider draws sharp %u, blurred %u\n", speed, speed * 60.0 * 0.036,
-                    wpx, s_mb_at_draw, s_draw_total, s_rider_sharp, s_rider_blur);
+                    wpx, sc.shutter, s_mb_at_draw, s_draw_total, s_rider_sharp, s_rider_blur);
             s_rider_sharp = s_rider_blur = 0;
             last = now_ms();
             wpx = 0.0;

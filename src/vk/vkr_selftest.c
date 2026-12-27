@@ -30,13 +30,20 @@ int main(int argc, char **argv)
         vtx(120, 440, 0.8f * zm, 1, 1, 1, 0),
     };
     const uint32_t idx[6] = {0, 1, 2, 3, 4, 5};
-    VkrContext *c = vkr_create();
+    VkrContext *c;
     FILE *f;
     uint8_t hdr[54] = {'B', 'M'};
     uint32_t sz = 54 + W * H * 4, off = 54, i;
     int y;
 
-    if (!c) return 1;
+    if (argc > 2 && !strcmp(argv[1], "probe")) {        /* probe <ms>: the card's speed, copy by copy */
+        VkrProbe pr;
+        int ok = vkr_probe(&pr, atof(argv[2]), 1);
+        printf("%s: %s, %u MB, %.4f ms a copy\n", ok ? pr.name : "no Vulkan",
+               pr.discrete ? "discrete" : pr.integrated ? "integrated" : "other", pr.mem_mb, pr.copy_ms);
+        return !ok;
+    }
+    if (!(c = vkr_create())) return 1;
     if (!vkr_set_target(c, W, H, zm)) return 1;
     vkr_clear(c, clear, 1, 1.0f);
     {

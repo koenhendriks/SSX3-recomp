@@ -231,6 +231,11 @@ struct VkrContext {
     VkrTex **texs;                  /* every texture, for lookup and teardown */
     uint32_t ntexs, captexs;
     uint64_t tex_bytes;
+    uint64_t tex_max;               /* the cache is emptied above this */
+    uint64_t mem_used;              /* images' memory (alloc_image) */
+    uint64_t mem_cap[2];            /* RECOMP_VKR_MEM_MB: 0 = no limit of ours */
+    int mem_short;                  /* an image found none: what is unused goes at the next flip */
+    uint32_t mem_serial;            /* ... and at which flip_serial that was */
     int bc7;                        /* BC7 sampling: -1 not asked yet */
     float aniso;                    /* RECOMP_ANISO: max anisotropy, 0 = off */
     float aniso_max;                /* the device's limit; 0 = no anisotropic filtering */
@@ -410,6 +415,65 @@ static int find_mem(VkrContext *c, uint32_t bits, VkMemoryPropertyFlags want)
     return -1;
 }
 
+/* Memory for an image: the GPU's own, or system memory once that is full
+ * (slower to draw with, but there; for the drivers that take images in it).
+ * RECOMP_VKR_MEM_MB=<n>[,<m>] (a test): as if the GPU had n MB, and the
+ * system m more. */
+static VkResult alloc_image(VkrContext *c, VkImage img, VkDeviceMemory *mem)
+{
+    VkMemoryRequirements mr;
+    VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    VkResult r = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    uint32_t i;
+    int sys;
+    vkGetImageMemoryRequirements(c->dev, img, &mr);
+    ai.allocationSize = mr.size;
+    for (sys = 0; sys < 2; sys++) {
+        if (c->mem_cap[0] && c->mem_used + mr.size > c->mem_cap[0] + (sys ? c->mem_cap[1] : 0))
+            continue;
+        for (i = 0; i < c->mem.memoryTypeCount; i++) {
+            if (!(mr.memoryTypeBits & (1u << i))
+                || !(c->mem.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) != sys)
+                continue;
+            ai.memoryTypeIndex = i;
+            r = vkAllocateMemory(c->dev, &ai, NULL, mem);
+            if (r == VK_SUCCESS) {
+                static int said;
+                c->mem_used += mr.size;
+                if (sys && !said++)
+                    log_msg(LOG_WARN, "VKR", "the graphics card's memory is full (images: %u MB): more goes to "
+                            "system memory, which is slower. A lower resolution, less anti-aliasing or no HD "
+                            "textures help", (unsigned)(c->mem_used >> 20));
+                return r;
+            }
+        }
+    }
+    if (!c->mem_short) {
+        static unsigned n;
+        if (n++ % 600 == 0)
+            log_msg(LOG_ERROR, "VKR", "no memory for an image of %u KB (images: %u MB)",
+                    (unsigned)(mr.size >> 10), (unsigned)(c->mem_used >> 20));
+    }
+    *mem = VK_NULL_HANDLE;
+    c->mem_short = 1;
+    c->mem_serial = c->flip_serial;
+    return r;
+}
+
+/* An image with alloc_image's memory and its view; what is missing is skipped. */
+static void free_image(VkrContext *c, VkImage *img, VkDeviceMemory *mem, VkImageView *view)
+{
+    if (*view) vkDestroyImageView(c->dev, *view, NULL);
+    if (*img && *mem) {
+        VkMemoryRequirements mr;
+        vkGetImageMemoryRequirements(c->dev, *img, &mr);
+        c->mem_used -= mr.size;
+    }
+    if (*img) vkDestroyImage(c->dev, *img, NULL);
+    if (*mem) vkFreeMemory(c->dev, *mem, NULL);
+    *img = VK_NULL_HANDLE; *mem = VK_NULL_HANDLE; *view = VK_NULL_HANDLE;
+}
+
 /* readback: the CPU reads it back. Host-visible coherent memory is write-
  * combined (or the GPU's own BAR) on discrete GPUs -- fine for uploads, but
  * reading 1.2 MB of it took ~10 ms per flip (240 ms/s in a race). A readback
@@ -465,21 +529,14 @@ static int make_image_ms(VkrContext *c, VkFormat fmt, VkImageUsageFlags usage,
                          VkSampleCountFlagBits samples)
 {
     VkImageCreateInfo ii = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-    VkMemoryRequirements mr;
-    VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
     VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-    int t;
     ii.imageType = VK_IMAGE_TYPE_2D; ii.format = fmt;
     ii.extent.width = width; ii.extent.height = height; ii.extent.depth = 1;
     ii.mipLevels = levels; ii.arrayLayers = 1; ii.samples = samples;
     ii.tiling = VK_IMAGE_TILING_OPTIMAL; ii.usage = usage;
     ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     CK(vkCreateImage(c->dev, &ii, NULL, img));
-    vkGetImageMemoryRequirements(c->dev, *img, &mr);
-    t = find_mem(c, mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    if (t < 0) return 0;
-    ai.allocationSize = mr.size; ai.memoryTypeIndex = (uint32_t)t;
-    CK(vkAllocateMemory(c->dev, &ai, NULL, mem));
+    if (alloc_image(c, *img, mem) != VK_SUCCESS) return 0;
     CK(vkBindImageMemory(c->dev, *img, *mem, 0));
     vi.image = *img; vi.viewType = VK_IMAGE_VIEW_TYPE_2D; vi.format = fmt;
     vi.subresourceRange.aspectMask = aspect;
@@ -1284,13 +1341,14 @@ static VkSampler get_sampler(VkrContext *c, uint32_t au, uint32_t av, int linear
     return c->samplers[c->nsamplers++].s;
 }
 
+extern VkPhysicalDevice vkr_pick_device(VkInstance inst, int say);     /* vkr_probe.c */
+
 VkrContext *vkr_create(void)
 {
     VkrContext *c = (VkrContext *)calloc(1, sizeof *c);
     VkApplicationInfo app = {VK_STRUCTURE_TYPE_APPLICATION_INFO};
     VkInstanceCreateInfo ii = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
-    VkPhysicalDevice devs[8];
-    uint32_t n = 8, i, nq = 0;
+    uint32_t i, nq = 0;
     VkQueueFamilyProperties qp[16];
     float prio = 1.0f;
     VkDeviceQueueCreateInfo qi = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
@@ -1312,32 +1370,7 @@ VkrContext *vkr_create(void)
     app.pApplicationName = "ssx3"; app.apiVersion = VK_API_VERSION_1_4;
     ii.pApplicationInfo = &app;
     if (vkCreateInstance(&ii, NULL, &c->inst) != VK_SUCCESS) goto fail;
-    if (vkEnumeratePhysicalDevices(c->inst, &n, devs) < 0 || !n) goto fail;
-    /* A discrete GPU first, then an integrated one, then whatever there is
-     * (llvmpipe). The first real GPU listed used to win: on a laptop with
-     * both that can be the integrated chip. RECOMP_VK_DEVICE=<n> picks the
-     * n-th listed (0-based); each one is logged when there are several. */
-    c->phys = devs[0];
-    {
-        const char *want = getenv("RECOMP_VK_DEVICE");
-        int best = 0, pick = want && *want ? atoi(want) : -1;
-        for (i = 0; i < n; i++) {
-            VkPhysicalDeviceProperties p;
-            int rank;
-            vkGetPhysicalDeviceProperties(devs[i], &p);
-            rank = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 2
-                 : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 1 : 0;
-            if (n > 1)
-                fprintf(stderr, "[VKR] graphics device %u of %u: %s (%s)\n", i, n, p.deviceName,
-                        rank == 2 ? "discrete" : rank == 1 ? "integrated" : "other");
-            if ((int)i == pick)
-                rank = 3;
-            if (rank > best) {
-                best = rank;
-                c->phys = devs[i];
-            }
-        }
-    }
+    if ((c->phys = vkr_pick_device(c->inst, 1)) == VK_NULL_HANDLE) goto fail;
     {
         VkPhysicalDeviceProperties p;
         vkGetPhysicalDeviceProperties(c->phys, &p);
@@ -1354,6 +1387,22 @@ VkrContext *vkr_create(void)
                     VK_VERSION_PATCH(p.driverVersion), p.vendorID);
     }
     vkGetPhysicalDeviceMemoryProperties(c->phys, &c->mem);
+    {
+        /* The texture cache's limit: 768 MB, or a third of a smaller card's
+         * memory. */
+        const char *e = getenv("RECOMP_VKR_MEM_MB"), *m = e ? strchr(e, ',') : NULL;
+        uint64_t heap = 0;
+        for (i = 0; i < c->mem.memoryHeapCount; i++)
+            if ((c->mem.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) && c->mem.memoryHeaps[i].size > heap)
+                heap = c->mem.memoryHeaps[i].size;
+        if (e && atoi(e) > 0) {
+            c->mem_cap[0] = (uint64_t)atoi(e) << 20;
+            c->mem_cap[1] = m ? (uint64_t)atoi(m + 1) << 20 : 1ull << 40;
+            heap = heap < c->mem_cap[0] ? heap : c->mem_cap[0];
+        }
+        c->tex_max = heap / 3 < (768ull << 20) ? heap / 3 : 768ull << 20;
+        if (c->tex_max < (192ull << 20)) c->tex_max = 192ull << 20;
+    }
     vkGetPhysicalDeviceQueueFamilyProperties(c->phys, &nq, NULL);
     if (nq > 16) nq = 16;
     vkGetPhysicalDeviceQueueFamilyProperties(c->phys, &nq, qp);
@@ -1605,50 +1654,24 @@ static void free_target(VkrContext *c)
     if (!c->color) return;
     wait_all_free(c);
     vkDeviceWaitIdle(c->dev);
-    vkDestroyImageView(c->dev, c->color_view, NULL);
-    vkDestroyImageView(c->dev, c->depth_view, NULL);
-    vkDestroyImageView(c->dev, c->depth_sview, NULL);
-    vkDestroyImage(c->dev, c->color, NULL);
-    vkDestroyImage(c->dev, c->depth, NULL);
-    vkFreeMemory(c->dev, c->color_mem, NULL);
-    vkFreeMemory(c->dev, c->depth_mem, NULL);
+    if (c->depth_sview) vkDestroyImageView(c->dev, c->depth_sview, NULL);
+    c->depth_sview = VK_NULL_HANDLE;
+    free_image(c, &c->color, &c->color_mem, &c->color_view);
+    free_image(c, &c->depth, &c->depth_mem, &c->depth_view);
     for (f = 0; f < VKR_FRAMES; f++) {
-        vkDestroyBuffer(c->dev, c->fr[f].rb, NULL);
-        vkFreeMemory(c->dev, c->fr[f].rb_mem, NULL);
-        if (c->fr[f].rbh) {
-            vkDestroyBuffer(c->dev, c->fr[f].rbh, NULL);
-            vkFreeMemory(c->dev, c->fr[f].rbh_mem, NULL);
-            c->fr[f].rbh = VK_NULL_HANDLE;
-        }
+        VkrFrame *fr = &c->fr[f];
+        if (fr->rb) vkDestroyBuffer(c->dev, fr->rb, NULL);
+        if (fr->rb_mem) vkFreeMemory(c->dev, fr->rb_mem, NULL);
+        if (fr->rbh) vkDestroyBuffer(c->dev, fr->rbh, NULL);
+        if (fr->rbh_mem) vkFreeMemory(c->dev, fr->rbh_mem, NULL);
+        fr->rb = fr->rbh = VK_NULL_HANDLE;
+        fr->rb_mem = fr->rbh_mem = VK_NULL_HANDLE;
     }
-    if (c->down) {
-        vkDestroyImageView(c->dev, c->down_view, NULL);
-        vkDestroyImage(c->dev, c->down, NULL);
-        vkFreeMemory(c->dev, c->down_mem, NULL);
-        c->down = VK_NULL_HANDLE;
-    }
-    if (c->crt_in) {
-        vkDestroyImageView(c->dev, c->crt_in_view, NULL);
-        vkDestroyImage(c->dev, c->crt_in, NULL);
-        vkFreeMemory(c->dev, c->crt_in_mem, NULL);
-        vkDestroyImageView(c->dev, c->crt_out_view, NULL);
-        vkDestroyImage(c->dev, c->crt_out, NULL);
-        vkFreeMemory(c->dev, c->crt_out_mem, NULL);
-        c->crt_in = c->crt_out = VK_NULL_HANDLE;
-    }
-    if (c->resolved) {
-        vkDestroyImageView(c->dev, c->resolved_view, NULL);
-        vkDestroyImage(c->dev, c->resolved, NULL);
-        vkFreeMemory(c->dev, c->resolved_mem, NULL);
-        c->resolved = VK_NULL_HANDLE;
-    }
-    if (c->sc_in) {
-        vkDestroyImageView(c->dev, c->sc_in_view, NULL);
-        vkDestroyImage(c->dev, c->sc_in, NULL);
-        vkFreeMemory(c->dev, c->sc_in_mem, NULL);
-        c->sc_in = VK_NULL_HANDLE;
-    }
-    c->color = c->depth = VK_NULL_HANDLE;
+    free_image(c, &c->down, &c->down_mem, &c->down_view);
+    free_image(c, &c->crt_in, &c->crt_in_mem, &c->crt_in_view);
+    free_image(c, &c->crt_out, &c->crt_out_mem, &c->crt_out_view);
+    free_image(c, &c->resolved, &c->resolved_mem, &c->resolved_view);
+    free_image(c, &c->sc_in, &c->sc_in_mem, &c->sc_in_view);
 }
 
 void vkr_info(VkrContext *c, uint32_t *w, uint32_t *h, uint32_t *msaa, uint64_t *tex_bytes)
@@ -1657,6 +1680,13 @@ void vkr_info(VkrContext *c, uint32_t *w, uint32_t *h, uint32_t *msaa, uint64_t 
     *h = c->sh;
     *msaa = (uint32_t)c->main.samples;
     *tex_bytes = c->tex_bytes;
+}
+
+/* RECOMP_VKR_STATS: the textures there are, and the memory of all images */
+void vkr_mem_info(const VkrContext *c, uint32_t *textures, uint32_t *image_mb)
+{
+    *textures = c->ntexs;
+    *image_mb = (uint32_t)(c->mem_used >> 20);
 }
 
 void vkr_tex_purge(VkrContext *c)
@@ -1675,9 +1705,7 @@ static void tex_free_all(VkrContext *c)
     uint32_t i;
     for (i = 0; i < c->ntexs; i++) {
         VkrTex *t = c->texs[i];
-        vkDestroyImageView(c->dev, t->view, NULL);
-        vkDestroyImage(c->dev, t->img, NULL);
-        vkFreeMemory(c->dev, t->mem, NULL);
+        free_image(c, &t->img, &t->mem, &t->view);
         free(t);
     }
     free(c->texs);
@@ -1691,7 +1719,7 @@ static void tex_free_all(VkrContext *c)
  * textures again. */
 static void tex_purge_due(VkrContext *c)
 {
-    if (c->tex_bytes <= (768ull << 20) && !c->purge_req)
+    if (c->tex_bytes <= c->tex_max && !c->purge_req)
         return;
     c->purge_req = 0;
     vkDeviceWaitIdle(c->dev);
@@ -1727,9 +1755,7 @@ static int tex_rehash(VkrContext *c)
 
 static void tex_free_one(VkrContext *c, VkrTex *t)
 {
-    vkDestroyImageView(c->dev, t->view, NULL);
-    vkDestroyImage(c->dev, t->img, NULL);
-    vkFreeMemory(c->dev, t->mem, NULL);
+    free_image(c, &t->img, &t->mem, &t->view);
     c->tex_bytes -= t->bytes;
     free(t);
 }
@@ -1856,7 +1882,7 @@ static int buf_room(VkrContext *c, size_t bytes)
 
 void vkr_offscreen_done(VkrContext *c);
 
-int vkr_set_target(VkrContext *c, uint32_t w, uint32_t h, float zmax)
+static int make_target(VkrContext *c, uint32_t w, uint32_t h, float zmax)
 {
     void *map;
     int f;
@@ -1939,6 +1965,30 @@ int vkr_set_target(VkrContext *c, uint32_t w, uint32_t h, float zmax)
         fprintf(stderr, "[VKR] internal resolution %ux%u (x%.2f/x%.2f of %ux%u)%s\n", c->sw, c->sh,
                 c->scale_x, c->scale, w, h, c->squeeze2d != 1.0f ? ", widescreen" : "");
     c->recording = c->in_pass = c->color_valid = 0;
+    return 1;
+}
+
+/* Without memory for the target: one that needs less, so there is a picture
+ * (every draw tried again, and waited for the GPU, before). */
+int vkr_set_target(VkrContext *c, uint32_t w, uint32_t h, float zmax)
+{
+    c->mem_short = 0;
+    while (!make_target(c, w, h, zmax)) {
+        if (!c->mem_short || (c->samples == VK_SAMPLE_COUNT_1_BIT && c->scale <= 1.0f))
+            return 0;
+        c->mem_short = 0;
+        if (c->samples != VK_SAMPLE_COUNT_1_BIT) {
+            c->samples = VK_SAMPLE_COUNT_1_BIT;
+        } else {
+            float s = c->scale > 1.5f ? c->scale * 0.75f : 1.0f;
+            c->scale_x *= s / c->scale;
+            c->scale = s;
+        }
+        log_msg(LOG_WARN, "VKR", "not enough memory on the graphics card for this resolution and "
+                "anti-aliasing: trying %.0f lines, MSAA %s", 480.0f * c->scale,
+                c->samples == VK_SAMPLE_COUNT_1_BIT ? "off" : "on");
+        pipe_prewarm(c);
+    }
     return 1;
 }
 
@@ -2331,8 +2381,11 @@ int vkr_offscreen_use(VkrContext *c, uint32_t key, uint32_t w, uint32_t h, float
                         VK_IMAGE_ASPECT_COLOR_BIT, &o->color, &o->color_mem, &o->color_view,
                         o->sw, o->sh)
             || !make_image(c, c->depth_fmt, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
-                           ds_aspect(c), &o->depth, &o->depth_mem, &o->depth_view, o->sw, o->sh))
+                           ds_aspect(c), &o->depth, &o->depth_mem, &o->depth_view, o->sw, o->sh)) {
+            free_image(c, &o->color, &o->color_mem, &o->color_view);
+            free_image(c, &o->depth, &o->depth_mem, &o->depth_view);
             return 0;
+        }
         o->tex = (VkrTex *)calloc(1, sizeof *o->tex);
         o->tex->img = o->color; o->tex->view = o->color_view;
         o->tex->w = o->sw; o->tex->h = o->sh; o->tex->key = 0x0FF5C0000000000ull | key;
@@ -2483,20 +2536,24 @@ VkrTex *vkr_tex_create(VkrContext *c, uint64_t key, uint32_t w, uint32_t h,
 double g_vkr_alloc_ms;
 unsigned g_vkr_allocs;
 
+/* No memory for textures any more this frame: not worth a decode and a try
+ * for each draw that misses one (that was most of the frame's time). */
+int vkr_tex_short(const VkrContext *c)
+{
+    return c->mem_short && c->mem_serial == c->flip_serial;
+}
+
 VkrTex *vkr_tex_create_ex(VkrContext *c, uint64_t key, uint32_t w, uint32_t h,
                           const uint32_t *pixels, int mips)
 {
     VkrTex *t = (VkrTex *)calloc(1, sizeof *t);
     uint32_t levels = 1, l;
     VkImageCreateInfo ii = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-    VkMemoryRequirements mr;
-    VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
     VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     VkBufferImageCopy cp = {0};
     uint32_t off, bytes = w * h * 4;
-    int m;
 
-    if (!t || !w || !h || !buf_room(c, bytes)) { free(t); return NULL; }
+    if (!t || !w || !h || vkr_tex_short(c) || !buf_room(c, bytes)) { free(t); return NULL; }
     off = (c->buf_used + 15) & ~15u;
     if (c->tex_mips < 0) {
         const char *e = getenv("RECOMP_TEX_MIPS");
@@ -2513,12 +2570,9 @@ VkrTex *vkr_tex_create_ex(VkrContext *c, uint64_t key, uint32_t w, uint32_t h,
              | (levels > 1 ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0);
     ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     if (vkCreateImage(c->dev, &ii, NULL, &t->img) != VK_SUCCESS) { free(t); return NULL; }
-    vkGetImageMemoryRequirements(c->dev, t->img, &mr);
-    m = find_mem(c, mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    ai.allocationSize = mr.size; ai.memoryTypeIndex = (uint32_t)(m < 0 ? 0 : m);
     {
         double a0 = vkr_now_ms();
-        VkResult ar = vkAllocateMemory(c->dev, &ai, NULL, &t->mem);
+        VkResult ar = alloc_image(c, t->img, &t->mem);
         g_vkr_alloc_ms += vkr_now_ms() - a0;
         g_vkr_allocs++;
         if (ar != VK_SUCCESS) {
@@ -2609,17 +2663,14 @@ VkrTex *vkr_tex_create_bc7(VkrContext *c, uint64_t key, uint32_t w, uint32_t h,
 {
     VkrTex *t;
     VkImageCreateInfo ii = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-    VkMemoryRequirements mr;
-    VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
     VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     VkBufferImageCopy cp[16];
     uint32_t off, l, lw, lh;
     size_t pos = 0;
-    int m;
 
     /* HD replacements keep VKR_DRAW_RESERVE free for the frame's draws and
      * wait for the next frame when they do not fit (no mid-frame submit). */
-    if (!vkr_has_bc7(c) || !w || !h || !mips || mips > 16
+    if (!vkr_has_bc7(c) || !w || !h || !mips || mips > 16 || vkr_tex_short(c)
         || ((c->buf_used + 15) & ~15u) + size > VKR_BUF_BYTES - VKR_DRAW_RESERVE)
         return NULL;
     off = (c->buf_used + 15) & ~15u;
@@ -2636,10 +2687,7 @@ VkrTex *vkr_tex_create_bc7(VkrContext *c, uint64_t key, uint32_t w, uint32_t h,
     ii.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     if (vkCreateImage(c->dev, &ii, NULL, &t->img) != VK_SUCCESS) { free(t); return NULL; }
-    vkGetImageMemoryRequirements(c->dev, t->img, &mr);
-    m = find_mem(c, mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    ai.allocationSize = mr.size; ai.memoryTypeIndex = (uint32_t)(m < 0 ? 0 : m);
-    if (vkAllocateMemory(c->dev, &ai, NULL, &t->mem) != VK_SUCCESS) {
+    if (alloc_image(c, t->img, &t->mem) != VK_SUCCESS) {
         vkDestroyImage(c->dev, t->img, NULL); free(t); return NULL;
     }
     vkBindImageMemory(c->dev, t->img, t->mem, 0);
@@ -3176,7 +3224,7 @@ static void scene_pass(VkrContext *c)
     off = (c->buf_used + 255) & ~255u;
     memcpy(u, c->cam.inv_m, 64);
     memcpy(u + 16, c->cam.prev_m, 64);
-    u[32] = c->sc_p[0]; u[33] = c->sc_p[1]; u[34] = c->sc_p[2]; u[35] = c->tags ? 1.0f : 0.0f;
+    u[32] = c->sc_p[0] * c->cam.shutter; u[33] = c->sc_p[1]; u[34] = c->sc_p[2]; u[35] = c->tags ? 1.0f : 0.0f;
     u[36] = (float)c->w; u[37] = (float)c->h; u[38] = 1.0f / c->scale_x; u[39] = 1.0f / c->scale;
     u[40] = c->zmax; u[41] = (float)c->sw; u[42] = (float)c->sh;
     u[43] = (float)((long long)vkr_now_ms() % 100000) * 1e-3f;
@@ -3680,6 +3728,10 @@ static int flip_submit(VkrContext *c)
     c->upload_serial++;
     if (++c->flip_serial % 120 == 0)     /* every ~2 s: textures unused for 5 s */
         tex_evict_old(c, 300);
+    if (c->mem_short) {                  /* no memory: what is not in use now goes at once */
+        tex_evict_old(c, 30);
+        c->mem_short = 0;
+    }
     if (!c->hf_replay)                   /* else after the frame's images: vkr_hf_capture */
         tex_purge_due(c);
     return slot;
