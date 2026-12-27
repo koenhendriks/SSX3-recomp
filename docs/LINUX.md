@@ -12,6 +12,7 @@ By hand:
 ```bash
 scripts/setup.sh && scripts/regen.sh      # as on Windows (XBE in disk/SSX3 or ../SSX3)
 ln -s disk/SSX3 game                      # exe opens game/default.xbe from the cwd
+scripts/linux-deps.sh                     # names what is missing and how to install it (CMake runs it too)
 cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
 ninja -C build-linux && tools/play.sh       # keyboard = player 1, logs in play_std*.txt
 build-linux/launcher                      # or: the settings window, then Play
@@ -23,16 +24,31 @@ counterpart (its full window: the Windows one's simple window, "Show advanced"
 and the warning, 2026-12-26, are not in this one). It has the same settings, the same `launcher.ini` next to it, and
 the same `RECOMP_*` hand-off. "Auto" resolution comes from the desktop the
 launcher is on, "Auto" aspect ratio follows the game window, and
-`RECOMP_USB_PADS` comes from the number of controllers. The launcher has no Fullscreen, FPS counter or 5.1 rows. In game, F11 or
+`RECOMP_USB_PADS` comes from the number of controllers. It has no frame rate row
+(images between the game's frames need the Windows presenter's shared textures;
+`RECOMP_FPS` is ignored) and no 5.1 row (XAudio2). Resolution, anti-aliasing and
+draw distance on their defaults ("Auto") count as chosen by nobody, so automatic
+quality (`src/auto_quality.c`) may lower them on a slow PC; to have exactly 4x or
+1.5x there, set `RECOMP_AUTO_QUALITY=0` or use the F1 menu. In game, F11 or
 Alt+Enter toggles borderless fullscreen. The folder picker is zenity
 or kdialog, and you can also type the path. The game starts in the launcher's
 folder, or its parent when `hd-textures/` is there (`build-linux/` in this
-tree). Without a terminal, its output goes to `logs/` beside the game folder.
+tree). Without a terminal, its output goes to `logs/` beside the game folder
+(the last 20 sessions).
 
-Deps: `tools/linux/install_deps.sh` in the toolkit (SDL2, libepoxy, OpenSSL),
-plus the Vulkan headers and glslc for the renderer (Arch: `vulkan-headers`,
-`shaderc`; Fedora: `vulkan-headers vulkan-loader-devel glslc`). Tested on
-aarch64 (Asahi) with GCC 16, on x86-64 (Arch, GCC, NVIDIA RTX 4080 SUPER),
+Ctrl+C, `kill`, a logout and Steam's Stop end the game like closing its window:
+the log is complete and has the session's summary. A crash or an abort (`malloc():
+...`) leaves a `[CRASH]` report with the call stack in the log.
+
+Dependencies: `scripts/linux-deps.sh` compiles against each library, so it also finds
+packages whose headers are missing. **SteamOS** is such a system: its image lists gcc,
+glibc and the libraries as installed but leaves out their headers, so `pacman --needed`
+skips them; the script prints the command without `--needed`, with the steps around it
+(read-only system off and on again; an update of SteamOS removes the packages again).
+
+Tested on
+aarch64 (Asahi) with GCC 16, on x86-64 (Arch, GCC, NVIDIA RTX 4080 SUPER; Ubuntu 26.04,
+GCC 15 and Clang 21, llvmpipe),
 and on x86-64 Fedora 44 (KDE Plasma, Wayland, GCC 16, AMD RX 6800 XT on
 RADV), where boot, menus, races, Conquer the Mountain and audio work.
 
@@ -88,7 +104,7 @@ with the keyboard or a pad, audio by ear.
 
 Boots through intro to the menus on aarch64 (Asahi, M2) with a window (SDL2,
 `RECOMP_FB_WINDOW`, default in main.c). Not yet checked: playing, audio, input,
-speed. Run with `timeout -s KILL` (plain `timeout` leaves the process behind).
+speed.
 
 What makes it work on POSIX:
 
@@ -117,5 +133,6 @@ What makes it work on POSIX:
 ## Not ported
 
 - `RECOMP_WATCH` (hardware watchpoints), Toolhelp-based dumps.
-- Audio: SDL2 audio queue behind the `xa2_*` interface (apu_xaudio2.c), not checked by ear. Gamepad/keyboard: untested.
+- Frame rates above 60 and 5.1 audio (see above).
+- Audio: SDL2 audio queue behind the `xa2_*` interface (apu_xaudio2.c), not checked by ear.
 - SEH (`RtlUnwind`, `RaiseException`) is a shim in `win32_compat.c`.
