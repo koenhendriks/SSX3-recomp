@@ -534,6 +534,7 @@ extern int ssx3_WatchHit(PEXCEPTION_POINTERS ep);
 
 static LONG CALLBACK veh_handler(PEXCEPTION_POINTERS ep)
 {
+    static __declspec(thread) PEXCEPTION_POINTERS reporting;
     if (ssx3_WatchHit(ep))
         return EXCEPTION_CONTINUE_EXECUTION;
     if (ep->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION) {
@@ -589,6 +590,16 @@ static LONG CALLBACK veh_handler(PEXCEPTION_POINTERS ep)
             }
         }
 
+        /* The report below reads the guest's stack and more: when that faults
+         * too (a crash before there is guest memory), it must not start over
+         * until the stack is gone. The dump of the first fault, and out. */
+        if (reporting) {
+            log_drain();
+            write_crash_dump(reporting);
+            return EXCEPTION_CONTINUE_SEARCH;
+        }
+        reporting = ep;
+
         fprintf(stderr, "[CRASH] Access violation at RIP=0x%llX, fault addr=0x%llX (%s)\n",
             (unsigned long long)ep->ContextRecord->Rip,
             (unsigned long long)fault_addr,
@@ -621,6 +632,7 @@ static LONG CALLBACK veh_handler(PEXCEPTION_POINTERS ep)
         log_drain();                    /* on disk, whatever happens to the dump */
         write_crash_dump(ep);
         session_end();
+        reporting = NULL;
     }
 
     return EXCEPTION_CONTINUE_SEARCH;
