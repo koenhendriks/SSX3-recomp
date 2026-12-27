@@ -274,7 +274,7 @@ rate and audio output are listed too but take effect from the next start. **Save
 launcher defaults** writes the choices to `launcher.ini`, so the launcher
 starts with them next time (opening with its advanced settings when they are
 not the defaults); started from RecompLauncher they go to the settings on its game
-page instead. **Achievements: 12 of 50** opens the list of [achievements](docs/ACHIEVEMENTS.md),
+page instead. **Achievements: 12 of 61** opens the list of [achievements](docs/ACHIEVEMENTS.md),
 with what to do for each. On Linux it has no frame rate and audio output lines. For the first
 10 seconds a small panel tells how to open the menu (`RECOMP_MENU_HINT=0`: not).
 

@@ -7,8 +7,8 @@
  * cleared when an event starts or restarts (sub_000321F0), shown on Event
  * Stats (sub_000D9C40) and merged into the rider's career when the event ends
  * (sub_000553D0), which also hands out the "Career Highlights" (sub_00055380,
- * limits at 0x00301658: 10/20/100x combo, 3/6/10 knockdowns, 8 s of air,
- * 120 and 300 m of rail...). Found from the strings of those screens.
+ * limits at 0x00301658, 8 kinds of 3: all of them are here). Found from the
+ * strings of those screens.
  *
  * What the game means by them:
  *  - a trick is added on its landing (sub_00034E90); a wipeout or a reset
@@ -19,8 +19,9 @@
  *  - a super uber is an uber done at uberLevel 6 or more, i.e. with "UBER"
  *    spelled out (sub_00032630).
  *  - a combo is added when it ends, with its multiplier (sub_000347E0).
- *  - air is in seconds and rail in centimetres, rounded to the nearest
- *    before they are compared: 7.5 s of air is the game's "8 seconds".
+ *  - air and a held handplant are in seconds and rail in centimetres,
+ *    rounded to the nearest before they are compared: 7.5 s of air is the
+ *    game's "8 seconds".
  *  - riding over the finish line ends the counting (sub_00023E90 adds the
  *    combo still running first).
  */
@@ -44,6 +45,7 @@ enum {
     ST_KNOCKDOWNS  = 0x2C,
     ST_AIR         = 0x50,                      /* float: the longest, s */
     ST_RAIL        = 0x58,                      /* float: the longest, cm */
+    ST_HANDPLANT   = 0x5C,                      /* float: the longest, s */
     ST_COMBO       = 0x88,                      /* the best */
     ST_SCORE       = 0x9C                       /* what 0x00369408 gets at the finish */
 };
@@ -72,10 +74,21 @@ static const struct {
     { "rail_120m",       ST_RAIL,       12000,   EVENT },
     { "rail_300m",       ST_RAIL,       30000,   EVENT },
     { "knockdowns_3",    ST_KNOCKDOWNS, 3,       RACE },
-    { "knockdowns_10",   ST_KNOCKDOWNS, 10,      RACE }
+    { "knockdowns_10",   ST_KNOCKDOWNS, 10,      RACE },
+    { "super_ubers_8",   ST_SUPERUBERS, 8,       EVENT },
+    { "super_ubers_10",  ST_SUPERUBERS, 10,      EVENT },
+    { "ubergrinds_8",    ST_UBERGRINDS, 8,       EVENT },
+    { "ubergrinds_10",   ST_UBERGRINDS, 10,      EVENT },
+    { "handplant_3s",    ST_HANDPLANT,  3,       EVENT },
+    { "handplant_5s",    ST_HANDPLANT,  5,       EVENT },
+    { "handplant_8s",    ST_HANDPLANT,  8,       EVENT },
+    { "air_5s",          ST_AIR,        5,       EVENT },
+    { "air_9s",          ST_AIR,        9,       EVENT },
+    { "rail_25m",        ST_RAIL,       2500,    EVENT },
+    { "knockdowns_6",    ST_KNOCKDOWNS, 6,       RACE }
 };
 
-#define NFEATS (int)(sizeof k_feats / sizeof k_feats[0])
+#define NFEATS (int)(sizeof k_feats / sizeof k_feats[0])       /* at most 31: the bits of s_said */
 
 static uint32_t s_rider;                        /* the rider being counted, 0 = nobody */
 static uint32_t s_said;                         /* told in this event: a bit per feat, NFEATS = super_uber */
@@ -90,7 +103,7 @@ static int guest_ok(uint32_t va)
 
 static int stat(uint32_t st, int off)
 {
-    if (off == ST_AIR || off == ST_RAIL) {
+    if (off == ST_AIR || off == ST_RAIL || off == ST_HANDPLANT) {
         float f = MEMF(st + off);
         return isfinite(f) && f > 0.0f && f < 1e7f ? (int)(f + 0.5f) : 0;   /* as sub_000553D0 */
     }
