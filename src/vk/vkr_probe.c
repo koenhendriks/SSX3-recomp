@@ -216,7 +216,7 @@ int vkr_probe(VkrProbe *out, double max_ms, int say)
     VkPhysicalDeviceMemoryProperties mp;
     uint32_t i;
     memset(out, 0, sizeof *out);
-    app.apiVersion = VK_API_VERSION_1_4;
+    app.apiVersion = VKR_API_VERSION;
     ii.pApplicationInfo = &app;
     if (vkCreateInstance(&ii, NULL, &inst) != VK_SUCCESS)
         return 0;
