@@ -43,7 +43,7 @@ Four reports, all for v1.0.0.
 | #34 | Keep everything in the launcher's folder | merged | opt-in: a folder named `portable` beside the program holds saves, emulated disk and logs; the first start copies the saves over, once. Not the default: a player who unzips each version into a new folder would see older saves again. "Project Avalanche" is another project's folder (a port of SSX 2012). Not tested: the changed Open logs button, the NTSC-U program |
 | #37 | Linux AppImage | in review | one 227 MB file with launcher, both programs and the HD textures, no game files; starts on Arch, Ubuntu 22.04 and Fedora. Agent p3-appimage traces a crash without a sound device |
 | #38 | Offer to join forces | for the owner | a question, not a bug: only the owner can answer it |
-| #39 | Options do not load at start | in progress | agent p3-options |
+| #39 | Options do not load at start | merged | confirmed. The game's own routine for it was in the program but never called; the hard disk check now runs it: options, volumes and all high scores are there on the first menu, both discs. `RECOMP_LOAD_OPTIONS=0` = off. If the newest options save is damaged an older one is not tried. Not tested: options saves made on an NTSC-U disc |
 | #44 | Build fails at GetModuleFileNameA | merged | confirmed and fixed with #12; gcc 15 and clang 21 |
 | #46 | Steam Deck | in review | the AppImage with `--play` for gaming mode. The Windows build under Proton: not reproduced, Wine reaches the race loading |
 
@@ -106,3 +106,4 @@ Frame rates above 60 and 5.1 sound do not exist on Linux: they use Direct3D and 
   folder, not the game folder as both readmes said; corrected.
 - 2026-12-27: #12 and #44 merged locally, toolkit patch updated. The guest stack now stays in
   Windows crash logs too.
+- 2026-12-27: #39 merged locally.
