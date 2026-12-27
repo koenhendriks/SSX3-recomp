@@ -12,8 +12,10 @@
  *  - macOS (SSX3.app): launcher.ini, keys.ini, logs/ and the F12 marks are in
  *    ~/Library/Application Support/SSX3, the game's working folder, instead
  *    of inside the app bundle.
- *  - "Auto" resolution is resolved here from the desktop the launcher is on;
- *    main.c asks the monitor only on Windows. "Auto" aspect ratio is passed
+ *  - "Auto" resolution is resolved here from the desktop the launcher is on.
+ *    There is no simple window: resolution, anti-aliasing and draw distance on
+ *    their defaults count as chosen by nobody, so the game may lower them on a
+ *    slow PC (auto_quality.c); any other value stays. "Auto" aspect ratio is passed
  *    on as "auto": the renderer follows the game window's shape.
  *  - RECOMP_USB_PADS is set to the number of controllers, as main.c does
  *    from XInput on Windows, so a second controller makes Multi Play.
@@ -38,6 +40,7 @@
 #else
 #include <fontconfig/fontconfig.h>
 #endif
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -80,7 +83,7 @@ static const Choice k_lang[] = {
 };
 
 static const Choice k_res[] = {
-    {"Auto (your monitor's height)", ""},
+    {"Auto (up to your monitor's height)", ""},
     {"480p (original, sharp pixels)", "480"},
     {"720p", "720"},
     {"1080p", "1080"},
@@ -102,7 +105,7 @@ static const Choice k_aniso[] = {
 };
 static const Choice k_drawdist[] = {
     {"Original", "1"},
-    {"Far (1.5x)", "1.5"},
+    {"Auto (far, 1.5x; 1x on a slow PC)", NULL},
     {"Maximum (2x)", "2"},
 };
 static const Choice k_loglevel[] = {
@@ -127,7 +130,7 @@ static const Choice k_pct[] = {
 static const Choice k_msaa[] = {
     {"Off", "0"},
     {"2x MSAA", "2"},
-    {"4x MSAA (smooth edges)", "4"},
+    {"Auto (4x, less on a slow PC)", NULL},
     {"8x MSAA", "8"},
 };
 
@@ -732,6 +735,28 @@ static void logs_dir(char *out, size_t n)
     snprintf(out, n, "%s/logs", base);
 }
 
+static int is_session_log(const struct dirent *e)
+{
+    size_t n = strlen(e->d_name);
+    return !strncmp(e->d_name, "ssx3_", 5) && n > 4 && !strcmp(e->d_name + n - 4, ".log");
+}
+
+/* Room for a new session's log: the last 19 stay, as on Windows. */
+static void logs_prune(const char *dir)
+{
+    struct dirent **e;
+    char path[PATH_MAX + 300];
+    int i, n = scandir(dir, &e, is_session_log, alphasort);    /* names sort by time */
+    for (i = 0; i < n; i++) {
+        snprintf(path, sizeof path, "%s/%s", dir, e[i]->d_name);
+        if (i < n - 19)
+            unlink(path);
+        free(e[i]);
+    }
+    if (n >= 0)
+        free(e);
+}
+
 /* ---- controllers --------------------------------------------------------- */
 
 static char s_pads[4][160];
@@ -955,6 +980,7 @@ static void play(void)
     } else {
         env_set("RECOMP_RES", NULL);
     }
+    env_set("SSX3_RES_AUTO", s_res > 0 ? NULL : "1");     /* auto_quality.c may lower it */
     /* "auto", not the monitor's W:H: a fixed shape stops the renderer
      * following the window, and a game window that is not the monitor's
      * shape (a tiled one) then showed bars. */
@@ -997,6 +1023,7 @@ static void play(void)
         int fd;
         logs_dir(logs, sizeof logs);
         mkdir(logs, 0755);
+        logs_prune(logs);
         localtime_r(&t, &tm);
         snprintf(path, sizeof path, "%s/ssx3_%04d%02d%02d-%02d%02d%02d.log", logs,
                  tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
@@ -1328,7 +1355,7 @@ static int draw_form(int *want_play)
     heading("Display", L, y);
     y += 26;
     if (SDL_GetDesktopDisplayMode(SDL_GetWindowDisplayIndex(s_win), &dm) == 0 && dm.h > 0)
-        snprintf(auto_res, sizeof auto_res, "Auto (your monitor: %dp)", dm.h);
+        snprintf(auto_res, sizeof auto_res, "Auto (up to your monitor's %dp)", dm.h);
     else
         snprintf(auto_res, sizeof auto_res, "%s", k_res[0].label);
     memcpy(res, k_res, sizeof res);
