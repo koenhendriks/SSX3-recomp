@@ -160,3 +160,7 @@ best scores per event, and the highest combo.
 - 2026-12-27: collectibles, Big Challenges, the lodge, earnings, attributes (`ach_world.c`; one hook that only
   looks, `sub_00168520`). Fair cash pays first: only a purchase that needed cash earned with a cheat is left
   out. After the money key nothing that rider buys counts. A collectible taken with a cheat does not come back.
+- 2026-12-27: all four parts together: a race (PAL), slopestyle with (NTSC-U) and without (PAL) cheats counted,
+  free ride on a full save, the packed Windows program on both discs through its launcher, the AppImage on both
+  discs, unit tests: no crash. 60 FPS game speed as v1.6.0. Still open: 120 FPS on a visible screen, RecompLauncher
+  itself, two players, and the feats marked "set" from play.
