@@ -2,6 +2,7 @@
 # list itself (achievements/ssx3-recomp.json): one ACH(...) line each, used by
 # src/achievements.c. A list that is not right stops the build.
 #   cmake -DJSON=<list> -DOUT=<ach_list.h> -P ach_list.cmake
+cmake_minimum_required(VERSION 3.20)
 file(READ "${JSON}" J)
 string(JSON N LENGTH "${J}" achievements)
 math(EXPR LAST "${N} - 1")
