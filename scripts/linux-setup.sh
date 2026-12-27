@@ -44,7 +44,8 @@ elif [ -d "$SRC" ]; then
     mkdir "$GAME"
     cp "$SRC/$xbe" "$GAME/$xbe"
     for f in "$SRC"/*; do
-        [ "$(basename "$f")" = "$xbe" ] || ln -s "$f" "$GAME/$(basename "$f")"
+        case "$(basename "$f")" in "$xbe"|default_analysis.json) continue ;; esac   # regen writes both
+        ln -s "$f" "$GAME/$(basename "$f")"
     done
     echo "game/: $xbe copied, the rest linked from $SRC"
 else
