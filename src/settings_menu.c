@@ -136,7 +136,10 @@ static int monitor_height(void)
     int cy = GetSystemMetrics(SM_CYSCREEN);
     return cy >= 480 ? cy : 1080;
 #else
-    return 1080;
+    extern int xbox_FramebufferDisplaySize(int *w, int *h);     /* toolkit fb_present_sdl.c */
+    int cx = 0, cy = 0;
+    xbox_FramebufferDisplaySize(&cx, &cy);
+    return cy >= 480 ? cy : 1080;
 #endif
 }
 
@@ -501,7 +504,8 @@ static unsigned pad_buttons(void)
 #define XINPUT_GAMEPAD_BACK       0x0020
 #define XINPUT_GAMEPAD_A          0x1000
 #define XINPUT_GAMEPAD_B          0x2000
-static unsigned pad_buttons(void) { return 0; }
+extern unsigned xbox_InputHostButtons(void);         /* toolkit xinput_device.c */
+static unsigned pad_buttons(void) { return xbox_InputHostButtons(); }
 #endif
 
 #define PAD_COMBO (XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_START)
