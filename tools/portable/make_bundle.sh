@@ -28,6 +28,9 @@ cp "$HERE/game/default.xbe" "$DEST/game/"
 # Your saves, only into a folder that has none: a re-run must not roll back saves made in the folder.
 if [ -d "$HERE/game/UDATA" ] && [ ! -e "$DEST/game/UDATA" ]; then cp -r "$HERE/game/UDATA" "$DEST/game/"; fi
 
+# The game keeps its saves in here, not in ~/.local/share (src/portable.c): the first start copies those it has.
+mkdir -p "$DEST/portable"
+
 echo "HD pack, mods, keys"
 rm -rf "$DEST/hd-textures" && cp -rL "$HERE/hd-textures" "$DEST/hd-textures"
 mkdir -p "$DEST/mods"
@@ -102,7 +105,7 @@ In Steam's gaming mode, add "Play SSX 3.sh" as a non-Steam game; Steam shows it
 fullscreen.
 
 Needs: a Vulkan GPU driver (any current Linux, SteamOS and Bazzite have one).
-Everything else is in this folder. Saves are in game/UDATA: copy the whole
+Everything else is in this folder. Saves are in portable/UDATA: copy the whole
 folder to move the game and its saves. Logs: logs/ next to game/.
 
 This folder holds your own game files and texture packs made from them.
