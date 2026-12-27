@@ -153,3 +153,7 @@ best scores per event, and the highest combo.
 - 2026-12-27: tricks within an event (`ach_tricks.c`), from the totals the game keeps for its Event Stats.
 - 2026-12-27: with `RECOMP_ACHIEVEMENTS=0` cheats are still marked, and `RECOMP_ACH_TEST_FIRE` only works
   in a run that keeps nothing.
+- 2026-12-27: core, medals and tricks together, PAL and NTSC-U: a race each to the results screen
+  (`first_uber`, `first_race`; a Single Event medal rightly gives nothing), slopestyle with and without cheats
+  counted, no crash, about 0.7 us per step. Found and fixed: started through the PAL program, NTSC-U counted
+  every session as a cheat.
