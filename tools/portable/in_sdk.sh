@@ -34,7 +34,7 @@ rm -rf /w/out && mkdir -p /w/out/bin /w/out/lib /w/out/licenses
 for v in $VARIANTS; do
     b=/w/build-$v
     cmake -S /w/$v -B $b -G Ninja -DCMAKE_BUILD_TYPE=Release -DXBOXRECOMP_DIR=/w/xboxrecomp \
-        -DCMAKE_PREFIX_PATH=$D -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON -DCMAKE_INSTALL_RPATH='$ORIGIN/../lib' \
+        -DSSX3_DEPS_CHECK=OFF -DCMAKE_PREFIX_PATH=$D -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON -DCMAKE_INSTALL_RPATH='$ORIGIN/../lib' \
         -DCMAKE_EXE_LINKER_FLAGS='-Wl,--disable-new-dtags -Wl,--as-needed' > $b.cmake.log || { cat $b.cmake.log; exit 1; }
     case $v in
         pal) ninja -C $b ssx3_recomp launcher
