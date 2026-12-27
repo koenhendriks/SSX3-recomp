@@ -35,8 +35,8 @@ read (found in the code and the save, not seen firing) / dropped (why).
 | 3 | **Top Step** | Win a gold medal in Conquer the Mountain | 10 | `first_gold` | seen |
 | 4 | **Better Than Gold** | Win a platinum medal in Conquer the Mountain | 25 | `first_platinum` | seen |
 | 5 | **Boots Unbuckled** | Land an uber trick | 5 | `first_uber` | seen |
-| 6 | **Rail Magic** | Pull off an uber grind | 10 | `first_ubergrind` | set |
-| 7 | **Hands Down** | Do a handplant | 5 | `first_handplant` | set |
+| 6 | **Rail Magic** | Pull off an uber grind | 10 | `first_ubergrind` | seen |
+| 7 | **Hands Down** | Do a handplant | 5 | `first_handplant` | seen |
 | 8 | **Spell It Out** | Fill in every letter of SUPER UBER in one event | 10 | `super_uber` | seen |
 
 ### Peak by peak
@@ -91,7 +91,7 @@ read (found in the code and the save, not seen firing) / dropped (why).
 |---|---|---|---|---|---|
 | 40 | **Shiny Things** | Pick up a collectible snowflake | 5 | `first_collectible` | seen |
 | 41 | **Snowflake Sweep** | Pick up every collectible on one peak with one rider | 25 | `peak_collectibles` | set |
-| 42 | **Odd Jobs** | Complete a Big Challenge | 5 | `first_challenge` | set |
+| 42 | **Odd Jobs** | Complete a Big Challenge | 5 | `first_challenge` | seen |
 | 43 | **Handy Person** | Complete 25 Big Challenges with one rider | 25 | `challenges_25` | set |
 | 44 | **Retail Therapy** | Buy something in the lodge | 5 | `first_purchase` | seen |
 | 45 | **Pay Day** | Complete the Earnings goal of any peak | 10 | `earnings_goal` | set |
@@ -166,4 +166,8 @@ best scores per event, and the highest combo.
   119.9 and 60.0). Still open: RecompLauncher itself, two players, and the feats marked "set" from play.
 - 2026-12-27: with a save loaded, the first dollar earned made what the save had count as "earned again" (first
   collectible, maxed rider, Earnings goal, challenges): `report` in `ach_world.c` named all of the record each time.
-  Now only what is new since the last look. Tested outside the game with a made-up record, not yet in it.
+  Now only what is new since the last look. Tested with a made-up record and in free ride on a
+  full save (PAL, NTSC-U): the old build says "earned again" at the first dollar, the new one does not; passing
+  the Earnings goal still unlocks, a race too, and what is in the file stays.
+- 2026-12-27: first session of a player under the real RecompLauncher (v1.7.0): connected; an uber, uber grind,
+  super uber, handplant, Big Challenge and purchase each unlocked in free ride, no warnings in the log.
