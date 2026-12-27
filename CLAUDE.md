@@ -1336,6 +1336,14 @@ All env defaults are set in `src/main.c` only when unset, so a run can override 
   (intervals, how late the timer fired, fire->callback), RECOMP_TIMER_STATS=1
   (kernel timer lateness), RECOMP_VKR_SKIP_RT=1 (drop shadow-map draws:
   only ~2 FPS, so GPU shadow maps are not the 60 FPS lever).
+- LOST KERNEL TIMER (fixed 2026-12-27): a hang at "starting up" (or any later
+  freeze) with the main thread in sub_001ADF40, vblanks and APU running, and
+  no more frame-timer ticks. KeSetTimer armed the timer and only then reset
+  its event; a timer that fired in between (a late tick is armed already due)
+  lost its signal, and a lost one-shot never re-arms. Now reset under the
+  timer lock before arming. Wine, 4 boots at once with RECOMP_APU_TRACE=1 and
+  RECOMP_FRAMETIMER_STATS=1: 36 of 36 hung before, 0 of 44 after. Windows: a
+  40 ms stall forced at that point froze the title screen, not any more.
 - LONG-SESSION SLOWDOWN (fixed 2026-10-15): in one session race FPS fell
   from 60 to ~20 after ~5 minutes (cycle_test soak). Found by sampling the
   guest-CPU holder from a host thread (RECOMP_GUESTCPU_STATS=1, in the

@@ -1437,7 +1437,7 @@ index c2616e8..293e8c1 100644
 +
  #endif /* XBOX_KERNEL_H */
 diff --git a/src/kernel/kernel_bridge.c b/src/kernel/kernel_bridge.c
-index b6e73e0..fd2c534 100644
+index b6e73e0..d75ded5 100644
 --- a/src/kernel/kernel_bridge.c
 +++ b/src/kernel/kernel_bridge.c
 @@ -31,6 +31,7 @@
@@ -1919,7 +1919,29 @@ index b6e73e0..fd2c534 100644
              kernel_fire_timers(kernel_timer_clock_ms(), &timer_due);
          }
      }
-@@ -3842,6 +4243,14 @@ static void kernel_set_timer(uint32_t timer_va, long long due_100ns,
+@@ -3826,6 +4227,7 @@ static void kernel_set_timer(uint32_t timer_va, long long due_100ns,
+     long long delay_ms = (due_100ns < 0) ? (-due_100ns) / 10000 : 0;
+     int i, free_slot = -1;
+     uint32_t was_set = 0;
++    HANDLE ev = ke_shadow_lookup(timer_va);
+ 
+     if (!g_timer_started) {
+         InitializeCriticalSection(&g_timer_lock);
+@@ -3834,6 +4236,13 @@ static void kernel_set_timer(uint32_t timer_va, long long due_100ns,
+     }
+ 
+     EnterCriticalSection(&g_timer_lock);
++    /* A freshly set timer starts unsignaled, like the real KeSetTimer --
++     * before it is armed. Reset after the arming, a caller that lost the CPU
++     * in between until the timer was due wiped the timer thread's SetEvent:
++     * a one-shot was gone for good and its waiter slept forever (SSX 3's
++     * frame timer: a hang at start on a busy machine). */
++    if (ev)
++        ResetEvent(ev);
+     for (i = 0; i < XBOX_MAX_TIMERS; i++) {
+         if (g_timers[i].timer_va == timer_va) { free_slot = i; was_set = 1; break; }
+         if (!g_timers[i].timer_va && free_slot < 0) free_slot = i;
+@@ -3842,16 +4251,18 @@ static void kernel_set_timer(uint32_t timer_va, long long due_100ns,
          g_timers[free_slot].timer_va  = timer_va;
          g_timers[free_slot].dpc_va    = dpc_va;
          g_timers[free_slot].due_ms    = kernel_timer_clock_ms() + delay_ms;
@@ -1934,7 +1956,17 @@ index b6e73e0..fd2c534 100644
          g_timers[free_slot].period_ms = period_ms;
      }
      LeaveCriticalSection(&g_timer_lock);
-@@ -7460,6 +7869,11 @@ static CRITICAL_SECTION *bridge_try_cs_shadow(uint32_t guest)
+ 
+-    /* A freshly set timer starts unsignaled, like the real KeSetTimer. */
+-    {
+-        HANDLE ev = ke_shadow_lookup(timer_va);
+-        if (ev)
+-            ResetEvent(ev);
+-    }
+     g_eax = was_set;
+ }
+ 
+@@ -7460,6 +7871,11 @@ static CRITICAL_SECTION *bridge_try_cs_shadow(uint32_t guest)
  /* 278: VOID RtlEnterCriticalSectionAndRegion(PRTL_CRITICAL_SECTION) */
  static void bridge_RtlEnterCriticalSectionAndRegion(void)
  {
@@ -1946,7 +1978,7 @@ index b6e73e0..fd2c534 100644
      xbox_RtlEnterCriticalSection((PRTL_CRITICAL_SECTION)XBOX_TO_NATIVE(STACK_ARG(0)));
      g_eax = 0;
  }
-@@ -10879,12 +11293,47 @@ void guest_cpu_part(void)
+@@ -10879,12 +11295,47 @@ void guest_cpu_part(void)
   * APC, an unwind handler) makes its own kernel calls through here too: they
   * find the CPU as the bridge's callback entry left it and restore that, so
   * the routine returns into the bridge holding what it held. */
@@ -1997,7 +2029,7 @@ index b6e73e0..fd2c534 100644
      kernel_thunk_dispatch_body();
      if (held)
          xbox_GuestCpuAcquire();
-@@ -11285,3 +11734,49 @@ void xbox_kernel_bridge_init(void)
+@@ -11285,3 +11736,49 @@ void xbox_kernel_bridge_init(void)
              KERNEL_VA_BASE, KERNEL_VA_BASE + (resolved - 1) * 4);
  
  }
