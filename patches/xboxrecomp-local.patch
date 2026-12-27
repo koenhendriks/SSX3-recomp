@@ -21504,14 +21504,14 @@ index 0000000..10dc7ab
 +}
 diff --git a/src/video/fb_overlay.h b/src/video/fb_overlay.h
 new file mode 100644
-index 0000000..652a6f7
+index 0000000..a48d499
 --- /dev/null
 +++ b/src/video/fb_overlay.h
-@@ -0,0 +1,160 @@
+@@ -0,0 +1,174 @@
 +/* What the window overlays of fb_present.c (Windows) and fb_present_sdl.c share:
 + * the font and the settings menu's panel. Before including: string.h, and
 + * static int menu_text(char *out, size_t n), the menu's text now (0 = no menu),
-+ * and hint_text, the same for the hint. */
++ * and hint_text and toast_text, the same for the hint and the toast. */
 +#ifndef FB_OVERLAY_H
 +#define FB_OVERLAY_H
 +
@@ -21576,8 +21576,9 @@ index 0000000..652a6f7
 +    }
 +}
 +
-+/* A panel (the menu, the start hint) laid out for a frame fw x fh, in its
-+ * middle or, with `top` > 0, that far from its upper edge, and painted into px (pw x ph),
++/* A panel (the menu, the start hint, a toast) laid out for a frame fw x fh, in
++ * its middle or, with `top` > 0, that far from its upper edge (< 0: from its
++ * lower edge), and painted into px (pw x ph),
 + * shifted by (-offx, -offy): the frame itself (offsets 0, the panel
 + * darkens what is under it), or a box of the panel's own size for the
 + * shared-texture path (solid panel, shown as an overlay). *rect, when
@@ -21610,7 +21611,8 @@ index 0000000..652a6f7
 +    lh = 11 * sc;
 +    bw = (maxlen + 4) * 6 * sc;
 +    bh = (n + 1) * lh + lh / 2;
-+    bx = ((int)fw - bw) / 2; by = top > 0 ? top : ((int)fh - bh) / 2;
++    bx = ((int)fw - bw) / 2;
++    by = top > 0 ? top : top < 0 ? (int)fh - bh + top : ((int)fh - bh) / 2;
 +    if (bx < 0) bx = 0;
 +    if (by < 0) by = 0;
 +    if (rect) { rect[0] = bx; rect[1] = by; rect[2] = bw; rect[3] = bh; }
@@ -21623,16 +21625,16 @@ index 0000000..652a6f7
 +            px[(size_t)y * pw + x] = solid ? 0x0E121Au : ((q >> 4) & 0x0F0F0F) + 0x0E121A;
 +        }
 +    for (i = 0; i < n; i++) {
-+        int sel = lines[i][0] == '>';
-+        const char *t = lines[i] + sel;
-+        int len = lens[i] - sel, ty = by + lh / 2 + i * lh + (i ? lh / 2 : 0);
-+        uint32_t col = i == 0 ? 0x80D0FF : 0xE8E8E8;
++        int sel = lines[i][0] == '>', grey = lines[i][sel] == '~';
++        const char *t = lines[i] + sel + grey;
++        int len = lens[i] - sel - grey, ty = by + lh / 2 + i * lh + (i ? lh / 2 : 0);
++        uint32_t col = i == 0 ? 0x80D0FF : grey ? 0x8A929C : 0xE8E8E8;
 +        if (sel) {
 +            for (y = ty - sc * 2; y < ty + 9 * sc && y < (int)ph; y++)
 +                for (x = bx + sc * 3; x < bx + bw - sc * 3 && x < (int)pw; x++)
 +                    if (x >= 0 && y >= 0)
 +                        px[(size_t)y * pw + x] = 0x24507A;
-+            col = 0xFFE060;
++            col = grey ? 0xC8C8B0 : 0xFFE060;
 +        }
 +        menu_text_at(px, pw, ph, t, len, bx + 2 * 6 * sc, ty, sc, col);
 +    }
@@ -21667,9 +21669,21 @@ index 0000000..652a6f7
 +    return panel_paint(text, top, px, pw, ph, offx, offy, fw, fh, solid, rect);
 +}
 +
++/* The toast (xbox_FramebufferToast): at the lower edge, clear of the hint and
++ * the corner lines; not while the menu is up. */
++static int toast_paint(uint32_t *px, uint32_t pw, uint32_t ph, int offx, int offy,
++                       uint32_t fw, uint32_t fh, int solid, int rect[4])
++{
++    char text[256];
++    if (!toast_text(text, sizeof text))
++        return 0;
++    text[sizeof text - 1] = 0;
++    return panel_paint(text, -1 - (int)(fh / 120u), px, pw, ph, offx, offy, fw, fh, solid, rect);
++}
++
 +#endif
 diff --git a/src/video/fb_present.c b/src/video/fb_present.c
-index cee70c0..7726ddd 100644
+index cee70c0..46e56e5 100644
 --- a/src/video/fb_present.c
 +++ b/src/video/fb_present.c
 @@ -23,6 +23,8 @@
@@ -21914,7 +21928,7 @@ index cee70c0..7726ddd 100644
  static void fb_toggle_fullscreen(HWND h)
  {
      static int full;
-@@ -267,36 +458,272 @@ static void fb_toggle_fullscreen(HWND h)
+@@ -267,36 +458,300 @@ static void fb_toggle_fullscreen(HWND h)
                       saved.bottom - saved.top, SWP_FRAMECHANGED | SWP_NOZORDER | SWP_SHOWWINDOW);
          full = 0;
      }
@@ -21987,6 +22001,7 @@ index cee70c0..7726ddd 100644
 +
 +static int menu_text(char *out, size_t n);
 +static int hint_text(char *out, size_t n);
++static int toast_text(char *out, size_t n);
 +static int corner_lines(char line[2][64]);
 +static int corner_rows(void) { char line[2][64]; return corner_lines(line); }
 +#include "fb_overlay.h"                 /* glyph, menu_paint */
@@ -22031,8 +22046,8 @@ index cee70c0..7726ddd 100644
 +
 +/* xbox_FramebufferMenu: a menu over the frame (a title's settings menu).
 + * Lines separated by '\n'; the first is the title; a line starting with
-+ * '>' is the selected one (drawn highlighted, without the '>'). NULL or ""
-+ * takes it away. */
++ * '>' is the selected one (drawn highlighted, without the '>'); '~' in front
++ * (after the '>') = grey. NULL or "" takes it away. */
 +static char s_menu_text[2048];
 +static volatile LONG s_menu_on;
 +static SRWLOCK s_menu_lock = SRWLOCK_INIT;
@@ -22082,10 +22097,37 @@ index cee70c0..7726ddd 100644
 +    return 1;
 +}
 +
++/* xbox_FramebufferToast: the same at the bottom of the frame, on its own. */
++static char s_toast_text[256];
++static volatile LONG s_toast_until, s_toast_on;
++
++void xbox_FramebufferToast(const char *text, unsigned ms)
++{
++    AcquireSRWLockExclusive(&s_menu_lock);
++    snprintf(s_toast_text, sizeof s_toast_text, "%s", text ? text : "");
++    InterlockedExchange(&s_toast_until, (LONG)(GetTickCount() + ms));
++    ReleaseSRWLockExclusive(&s_menu_lock);
++    InterlockedExchange(&s_toast_on, text && *text && ms);
++}
++
++static int toast_text(char *out, size_t n)
++{
++    if (!s_toast_on || s_menu_on)
++        return 0;
++    if ((LONG)GetTickCount() - s_toast_until >= 0)
++        return 0;
++    AcquireSRWLockShared(&s_menu_lock);
++    snprintf(out, n, "%s", s_toast_text);
++    ReleaseSRWLockShared(&s_menu_lock);
++    return 1;
++}
++
 +static void menu_draw(uint32_t *px, uint32_t w, uint32_t h)
 +{
-+    if (px && !menu_paint(px, w, h, 0, 0, w, h, 0, NULL))
++    if (px && !menu_paint(px, w, h, 0, 0, w, h, 0, NULL)) {
 +        hint_paint(px, w, h, 0, 0, w, h, 0, NULL);
++        toast_paint(px, w, h, 0, 0, w, h, 0, NULL);
++    }
 +}
 +
 +/* The lines at the top left now: the F3 counter, a message. */
@@ -22198,7 +22240,7 @@ index cee70c0..7726ddd 100644
              TerminateProcess(GetCurrentProcess(), 0);
          }
          return 0;
-@@ -368,7 +795,12 @@ static LRESULT CALLBACK fb_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
+@@ -368,7 +823,12 @@ static LRESULT CALLBACK fb_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
      /* Alt-tabbing away with a key held would leave it held for ever. */
      case WM_KILLFOCUS:
          xbox_InputKeysClear();
@@ -22211,7 +22253,7 @@ index cee70c0..7726ddd 100644
      }
      return DefWindowProcA(h, m, w, l);
  }
-@@ -415,32 +847,55 @@ static void fb_convert(const uint8_t *src, uint32_t bpp)
+@@ -415,32 +875,55 @@ static void fb_convert(const uint8_t *src, uint32_t bpp)
   * A black window is ambiguous: it means either that the read path is wrong or
   * that the title really did render black. Dumping the same converted pixels
   * the window draws settles which, and does it without a screenshot. */
@@ -22275,7 +22317,7 @@ index cee70c0..7726ddd 100644
              line[x * 3 + 0] = (uint8_t)(src[x] & 0xFF);
              line[x * 3 + 1] = (uint8_t)((src[x] >> 8) & 0xFF);
              line[x * 3 + 2] = (uint8_t)((src[x] >> 16) & 0xFF);
-@@ -448,13 +903,143 @@ int xbox_FramebufferDumpBmp(const char *path)
+@@ -448,13 +931,143 @@ int xbox_FramebufferDumpBmp(const char *path)
          fwrite(line, 1, row, f);
      }
      free(line);
@@ -22422,7 +22464,7 @@ index cee70c0..7726ddd 100644
   * presenter; the borders are cleared when the size changes. */
  static void gdi_blit(HWND hwnd, HDC hdc, const BITMAPINFO *bi)
  {
-@@ -491,13 +1076,459 @@ static int fb_show(HWND hwnd, HDC hdc, const BITMAPINFO *bi)
+@@ -491,13 +1104,461 @@ static int fb_show(HWND hwnd, HDC hdc, const BITMAPINFO *bi)
      return 0;
  }
  
@@ -22649,14 +22691,14 @@ index cee70c0..7726ddd 100644
 +    gpu_present_overlay(0, box, (uint32_t)bw, (uint32_t)bh, (uint32_t)(sc * 3), (uint32_t)(sc * 3));
 +}
 +
-+/* A panel (the settings menu, the hint) for a shared frame: painted into a
++/* A panel (the settings menu, the hint, the toast) for a shared frame: painted into a
 + * box of its own size and shown as overlay `slot`, the menu in place of the
 + * F3 box. 1 when it is up. */
 +typedef int (*panel_fn)(uint32_t *, uint32_t, uint32_t, int, int, uint32_t, uint32_t, int, int *);
 +static int panel_box_for(panel_fn paint, int slot, uint32_t fw, uint32_t fh)
 +{
-+    static uint32_t *box[2];
-+    static size_t cap[2];
++    static uint32_t *box[3];
++    static size_t cap[3];
 +    int r[4];
 +    if (!paint(NULL, 0, 0, 0, 0, fw, fh, 1, r) || r[2] <= 0 || r[3] <= 0)
 +        return 0;
@@ -22678,6 +22720,8 @@ index cee70c0..7726ddd 100644
 +        overlay_box_for(fh);
 +    if (!panel_box_for(hint_paint, 1, fw, fh))
 +        gpu_present_overlay(1, NULL, 0, 0, 0, 0);
++    if (!panel_box_for(toast_paint, 2, fw, fh))
++        gpu_present_overlay(2, NULL, 0, 0, 0, 0);
 +}
 +
 +/* The window loop's shared branch: 1 when a shared frame was handled.
@@ -22883,7 +22927,7 @@ index cee70c0..7726ddd 100644
  
      (void)unused;
  
-@@ -511,27 +1542,52 @@ static DWORD WINAPI fb_thread(LPVOID unused)
+@@ -511,27 +1572,52 @@ static DWORD WINAPI fb_thread(LPVOID unused)
          RegisterClassA(&wc);
      }
      {
@@ -22948,7 +22992,7 @@ index cee70c0..7726ddd 100644
                                 work.left + ((work.right - work.left) - (r.right - r.left)) / 2,
                                 work.top + ((work.bottom - work.top) - (r.bottom - r.top)) / 2,
                                 r.right - r.left, r.bottom - r.top,
-@@ -541,8 +1597,18 @@ static DWORD WINAPI fb_thread(LPVOID unused)
+@@ -541,8 +1627,18 @@ static DWORD WINAPI fb_thread(LPVOID unused)
          InterlockedExchange(&s_fb_running, 0);
          return 0;
      }
@@ -22967,7 +23011,7 @@ index cee70c0..7726ddd 100644
          const char *fs = getenv("RECOMP_FULLSCREEN");
          if (fs && *fs && *fs != '0')
              fb_toggle_fullscreen(hwnd);
-@@ -562,8 +1628,11 @@ static DWORD WINAPI fb_thread(LPVOID unused)
+@@ -562,8 +1658,11 @@ static DWORD WINAPI fb_thread(LPVOID unused)
  
      fprintf(stderr, "  [FBWIN] framebuffer window open (%ux%u)\n",
              s_fb_width, s_fb_height);
@@ -22981,7 +23025,7 @@ index cee70c0..7726ddd 100644
  
      while (InterlockedCompareExchange(&s_fb_running, 1, 1)) {
          MSG msg;
-@@ -572,23 +1641,88 @@ static DWORD WINAPI fb_thread(LPVOID unused)
+@@ -572,23 +1671,88 @@ static DWORD WINAPI fb_thread(LPVOID unused)
              TranslateMessage(&msg);
              DispatchMessageA(&msg);
          }
@@ -23077,7 +23121,7 @@ index cee70c0..7726ddd 100644
          {
              /* One dump a few seconds in, so the title has had time to render
               * something rather than catching the first blank frame.
-@@ -617,18 +1751,30 @@ static DWORD WINAPI fb_thread(LPVOID unused)
+@@ -617,18 +1781,30 @@ static DWORD WINAPI fb_thread(LPVOID unused)
              static LONG f0;
              DWORD now = GetTickCount();
              if (now - t0 >= 1000) {
@@ -23115,10 +23159,10 @@ index cee70c0..7726ddd 100644
  
      gpu_present_shutdown();
 diff --git a/src/video/fb_present_sdl.c b/src/video/fb_present_sdl.c
-index b9b8c3e..e13d530 100644
+index b9b8c3e..f79d3b3 100644
 --- a/src/video/fb_present_sdl.c
 +++ b/src/video/fb_present_sdl.c
-@@ -1,466 +1,852 @@
+@@ -1,466 +1,876 @@
  /**
 - * Show the guest framebuffer in a window: the POSIX half of fb_present.c.
 - *
@@ -23188,16 +23232,6 @@ index b9b8c3e..e13d530 100644
 -#define FB_H 480u
 -
 -/* ── Handoff: three slots, one each for writer, reader and the ready frame ── */
--
--struct fb_slot {
--    uint8_t *px;
--    size_t   cap;
--    uint32_t bpp;
--};
--
--/* What the window takes from SDL, and gives back on every way out. */
--#define FBWIN_SDL_SUBSYSTEMS \
--    (SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER)
 +static volatile int  s_fb_running;
 +static uint32_t      s_fb_va, s_fb_pitch, s_fb_width = 640, s_fb_height = 480;
 +static uint32_t     *s_rgb;
@@ -23206,6 +23240,18 @@ index b9b8c3e..e13d530 100644
 +static char          s_title[48] = "Xbox Recomp";
 +static volatile int  s_flips, s_frame_draws;
  
+-struct fb_slot {
+-    uint8_t *px;
+-    size_t   cap;
+-    uint32_t bpp;
+-};
++/* The window's client area in pixels (see fb_present.c). */
++static volatile int s_client_w, s_client_h;
+ 
+-/* What the window takes from SDL, and gives back on every way out. */
+-#define FBWIN_SDL_SUBSYSTEMS \
+-    (SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER)
+-
 -static struct fb_slot  s_slot[3];
 -static int             s_back = 0, s_ready = 1, s_front = 2;
 -static uint64_t        s_ready_seq;          /* frames published */
@@ -23215,9 +23261,7 @@ index b9b8c3e..e13d530 100644
 -static volatile int    s_wake_pending;
 -static volatile int    s_in_present;         /* executor inside Present */
 -static volatile uint32_t s_fb_va, s_fb_pitch; /* AvSetDisplayMode surface */
-+/* The window's client area in pixels (see fb_present.c). */
-+static volatile int s_client_w, s_client_h;
- 
+-
 -/* Counted at the flip, read once a second for the title bar. */
 -static uint64_t s_flips;
 -static uint32_t s_frame_draws;
@@ -23410,13 +23454,13 @@ index b9b8c3e..e13d530 100644
 +    uint32_t bpp, y;
 +
 +    if (!s_fb_running || !fb_va || !pitch)
++        return;
++    if (getenv("RECOMP_FB_VA"))
          return;
 -    __atomic_add_fetch(&s_in_present, 1, __ATOMIC_SEQ_CST);
 -    if (__atomic_load_n(&s_running, __ATOMIC_SEQ_CST))
 -        present_copy(fb_va, pitch);
 -    __atomic_sub_fetch(&s_in_present, 1, __ATOMIC_SEQ_CST);
-+    if (getenv("RECOMP_FB_VA"))
-+        return;
 +    next = (s_present_idx == 0) ? 1 : 0;
 +    if (!s_present[next]) {
 +        s_present[next] = (uint32_t *)calloc((size_t)s_fb_width * s_fb_height, 4);
@@ -23629,19 +23673,13 @@ index b9b8c3e..e13d530 100644
 +        fprintf(stderr, "  [FBWIN] wrote %s (%ux%u from 0x%08X)\n",
 +                path, s_fb_width, s_fb_height, s_fb_va);
 +    return 0;
- }
- 
--static int start_guest(void)
++}
++
 +/* RECOMP_SNAP_TRIGGER=<file>: when it appears, dump the shown frame to the BMP
 + * path it contains and delete it. hi: the GPU backend's full-resolution frame
 + * when that is what the window shows (s_rgb is not updated then). */
 +static void snap_trigger_poll(const uint32_t *hi, uint32_t hi_w, uint32_t hi_h)
- {
--    pthread_attr_t attr;
--    pthread_t th;
--    struct rlimit rl;
--    size_t stack = 64u << 20;
--    int rc;
++{
 +    (void)hi; (void)hi_w; (void)hi_h;   /* the published frame (s_hi) is used */
 +    static int checked;
 +    static const char *trig;
@@ -23667,15 +23705,16 @@ index b9b8c3e..e13d530 100644
 +    if (!n)
 +        return;
 +    xbox_FramebufferSnapshot(path);
-+}
+ }
  
--    /* At least the main thread's stack (8 MB by default), and generously
--     * more: lifted code recurses on the native stack. */
--    if (getrlimit(RLIMIT_STACK, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY
--            && rl.rlim_cur > stack)
--        stack = (size_t)rl.rlim_cur;
+-static int start_guest(void)
 +void xbox_FramebufferSnapshot(const char *path)
-+{
+ {
+-    pthread_attr_t attr;
+-    pthread_t th;
+-    struct rlimit rl;
+-    size_t stack = 64u << 20;
+-    int rc;
 +    /* The image the window shows: a renderer's published frame (Vulkan, at
 +     * the internal resolution and in widescreen) when there is a current
 +     * one, else the guest framebuffer, which that renderer leaves unused. */
@@ -23692,6 +23731,16 @@ index b9b8c3e..e13d530 100644
 +    s_dump_quiet = 0;
 +}
  
+-    /* At least the main thread's stack (8 MB by default), and generously
+-     * more: lifted code recurses on the native stack. */
+-    if (getrlimit(RLIMIT_STACK, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY
+-            && rl.rlim_cur > stack)
+-        stack = (size_t)rl.rlim_cur;
++/* Borderless fullscreen (SDL_WINDOW_FULLSCREEN_DESKTOP): F11 or Alt+Enter in
++ * the window, RECOMP_FULLSCREEN=1 at start, xbox_FramebufferSetFullscreen
++ * from any thread (applied by the window thread). From SSX3-recomp PR #29. */
++static volatile int s_fullscreen, s_fs_request = -1;
+ 
 -    pthread_attr_init(&attr);
 -    pthread_attr_setstacksize(&attr, stack);
 -#if defined(__APPLE__)
@@ -23703,11 +23752,6 @@ index b9b8c3e..e13d530 100644
 -        if (pthread_get_qos_class_np(pthread_self(), &qos, &rel) == 0
 -                && qos != QOS_CLASS_UNSPECIFIED)
 -            pthread_attr_set_qos_class_np(&attr, qos, rel);
-+/* Borderless fullscreen (SDL_WINDOW_FULLSCREEN_DESKTOP): F11 or Alt+Enter in
-+ * the window, RECOMP_FULLSCREEN=1 at start, xbox_FramebufferSetFullscreen
-+ * from any thread (applied by the window thread). From SSX3-recomp PR #29. */
-+static volatile int s_fullscreen, s_fs_request = -1;
-+
 +static void fb_set_fullscreen(SDL_Window *win, int on)
 +{
 +    if (SDL_SetWindowFullscreen(win, on ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0) != 0) {
@@ -23785,6 +23829,28 @@ index b9b8c3e..e13d530 100644
 +    pthread_mutex_unlock(&s_menu_lock);
 +    return on;
 +}
++
++/* xbox_FramebufferToast: the same at the bottom of the frame, on its own. */
++static char s_toast_text[256];
++static double s_toast_until;
++
++void xbox_FramebufferToast(const char *text, unsigned ms)
++{
++    pthread_mutex_lock(&s_menu_lock);
++    snprintf(s_toast_text, sizeof s_toast_text, "%s", text ? text : "");
++    s_toast_until = now_ms() + ms;
++    pthread_mutex_unlock(&s_menu_lock);
++}
++
++static int toast_text(char *out, size_t n)
++{
++    int on;
++    pthread_mutex_lock(&s_menu_lock);
++    on = !s_menu_text[0] && s_toast_text[0] && now_ms() < s_toast_until;
++    snprintf(out, n, "%s", on ? s_toast_text : "");
++    pthread_mutex_unlock(&s_menu_lock);
++    return on;
++}
 +static int fps_overlay_on(void);
 +static int corner_rows(void) { return (fps_overlay_on() ? 1 : 0) + (now_ms() < s_osd_until ? 1 : 0); }
 +#include "fb_overlay.h"                 /* glyph, menu_paint */
@@ -23821,8 +23887,10 @@ index b9b8c3e..e13d530 100644
 +{
 +    char text[64];
 +    int sc = (int)(h / 240u), y0, drew = 0;
-+    if (px)
-+        drew = menu_paint(px, w, h, 0, 0, w, h, 0, NULL) || hint_paint(px, w, h, 0, 0, w, h, 0, NULL);
++    if (px && !(drew = menu_paint(px, w, h, 0, 0, w, h, 0, NULL))) {
++        drew = hint_paint(px, w, h, 0, 0, w, h, 0, NULL);
++        drew |= toast_paint(px, w, h, 0, 0, w, h, 0, NULL);
++    }
 +    if (!px || w < 64 || h < 32)
 +        return 0;
 +    if (sc < 2) sc = 2;
@@ -24033,20 +24101,7 @@ index b9b8c3e..e13d530 100644
 +            s_fs_request = -1;
 +            if (want != s_fullscreen)
 +                fb_set_fullscreen(win, want);
-         }
--        pthread_mutex_unlock(&s_lock);
--
--        if (seq != shown_seq) {
--            shown_seq = seq;
--            px = s_slot[s_front].px;
--            bpp = s_slot[s_front].bpp;
--            pitch = FB_W * bpp;
--        } else if (!shown_seq && s_fb_va && s_fb_pitch) {
--            /* No flip yet: the display surface, as the GDI window reads it. */
--            bpp = s_fb_pitch / FB_W;
--            pitch = s_fb_pitch;
--            if (bpp == 2 || bpp == 4)
--                px = (const uint8_t *)((uintptr_t)s_fb_va + xbox_GetMemoryOffset());
++        }
 +        while (SDL_PollEvent(&e)) {
 +            if (e.type == SDL_QUIT) {
 +                /* Window close, Cmd+Q. Closing only the window left the game running and the
@@ -24096,6 +24151,25 @@ index b9b8c3e..e13d530 100644
 +                fprintf(stderr, "[FBWIN] focus gained\n");
 +            }
          }
+-        pthread_mutex_unlock(&s_lock);
+-
+-        if (seq != shown_seq) {
+-            shown_seq = seq;
+-            px = s_slot[s_front].px;
+-            bpp = s_slot[s_front].bpp;
+-            pitch = FB_W * bpp;
+-        } else if (!shown_seq && s_fb_va && s_fb_pitch) {
+-            /* No flip yet: the display surface, as the GDI window reads it. */
+-            bpp = s_fb_pitch / FB_W;
+-            pitch = s_fb_pitch;
+-            if (bpp == 2 || bpp == 4)
+-                px = (const uint8_t *)((uintptr_t)s_fb_va + xbox_GetMemoryOffset());
++        if (!(SDL_GetWindowFlags(win) & SDL_WINDOW_MINIMIZED)) {
++            int cw, ch;
++            SDL_GetWindowSize(win, &cw, &ch);
++            __atomic_store_n(&s_client_w, cw, __ATOMIC_RELAXED);
++            __atomic_store_n(&s_client_h, ch, __ATOMIC_RELAXED);
+         }
 -        if (px) {
 -            if (!tex || bpp != tex_bpp) {
 -                if (tex)
@@ -24105,12 +24179,6 @@ index b9b8c3e..e13d530 100644
 -                                        SDL_TEXTUREACCESS_STREAMING,
 -                                        (int)FB_W, (int)FB_H);
 -                tex_bpp = bpp;
-+        if (!(SDL_GetWindowFlags(win) & SDL_WINDOW_MINIMIZED)) {
-+            int cw, ch;
-+            SDL_GetWindowSize(win, &cw, &ch);
-+            __atomic_store_n(&s_client_w, cw, __ATOMIC_RELAXED);
-+            __atomic_store_n(&s_client_h, ch, __ATOMIC_RELAXED);
-+        }
 +        pthread_mutex_lock(&s_hi_lock);
 +        if (s_hb[0] && s_hi_at && now_ms() - s_hi_at < 250.0) {
 +            int fresh = 0;
@@ -24246,8 +24314,8 @@ index b9b8c3e..e13d530 100644
 -        exit(0);
 -    return s_guest_rc;
 +    return NULL;
-+}
-+
+ }
+ 
 +#if defined(__APPLE__)
 +/* macOS: Cocoa windows and events belong to the process's main thread (SDL
 + * otherwise blocks dispatching to it). The game runs on another thread
@@ -24275,7 +24343,7 @@ index b9b8c3e..e13d530 100644
 +    s_main_quit = 1;
 +    pthread_cond_broadcast(&s_main_cond);
 +    pthread_mutex_unlock(&s_main_lock);
- }
++}
 +#endif
 +
 +void xbox_FramebufferWindowStart(void)
@@ -24303,7 +24371,7 @@ index b9b8c3e..e13d530 100644
 +int  xbox_FramebufferFpsOverlayOn(void) { return fps_overlay_on(); }
 +void xbox_FramebufferSetFullscreen(int on) { s_fs_request = on != 0; }
 +int  xbox_FramebufferIsFullscreen(void) { return s_fullscreen; }
- 
++
  #endif /* !_WIN32 */
 +
 +/* A message shown for a few seconds under the FPS line (e.g. a setting
@@ -24349,10 +24417,10 @@ index b9b8c3e..e13d530 100644
 +}
 diff --git a/src/video/fb_present_web.c b/src/video/fb_present_web.c
 new file mode 100644
-index 0000000..5d30ff1
+index 0000000..e6ceb40
 --- /dev/null
 +++ b/src/video/fb_present_web.c
-@@ -0,0 +1,314 @@
+@@ -0,0 +1,319 @@
 +/**
 + * Browser counterpart of fb_present_sdl.c: the guest framebuffer for a page.
 + *
@@ -24637,6 +24705,11 @@ index 0000000..5d30ff1
 +    (void)text; (void)ms;
 +}
 +
++void xbox_FramebufferToast(const char *text, unsigned ms)
++{
++    (void)text; (void)ms;
++}
++
 +/* The frame's emulated vblank is for the Windows presenter's pacing
 + * (fb_present.c); this presenter shows frames as they come. (PR #25) */
 +void xbox_FramebufferPublishImageVbl(const uint32_t *px, uint32_t w, uint32_t h, double vblank_ms)
@@ -24717,7 +24790,7 @@ index 0000000..5846d44
 +    s_vbl.head = s_vbl.tail;
 +}
 diff --git a/src/video/gpu_present.c b/src/video/gpu_present.c
-index 4e122b1..0289d3f 100644
+index 4e122b1..0f2902c 100644
 --- a/src/video/gpu_present.c
 +++ b/src/video/gpu_present.c
 @@ -19,22 +19,208 @@
@@ -25253,9 +25326,9 @@ index 4e122b1..0289d3f 100644
 -int gpu_present_frame(const uint32_t *pixels)
 + * itself instead of spinning. */
 +/* The overlay boxes for the next draw (0: the F3 counter and messages, or
-+ * the menu; 1: the hint, on a shared frame): pixels, size and place in
++ * the menu; 1: the hint, 2: the toast, on a shared frame): pixels, size and place in
 + * frame pixels; 0 x 0 = none. */
-+#define OVL_N 2
++#define OVL_N 3
 +static struct ovl {
 +    ID3D11Texture2D          *tex;
 +    ID3D11ShaderResourceView *srv;
@@ -25538,7 +25611,7 @@ index 4e122b1..0289d3f 100644
 +    ReleaseSRWLockShared(&s_sh_lock);
 +}
 +
-+/* Overlay box `slot` (0, 1) drawn over the next frames (frame pixels; NULL = none).
++/* Overlay box `slot` (0..2) drawn over the next frames (frame pixels; NULL = none).
 + * The pixels must stay valid until the next call. */
 +void gpu_present_overlay(int slot, const uint32_t *px, uint32_t w, uint32_t h, uint32_t x, uint32_t y)
 +{
@@ -25674,10 +25747,10 @@ index 0000000..8052a94
 +
 +#endif
 diff --git a/src/video/video_player.h b/src/video/video_player.h
-index a5b912c..32a70dd 100644
+index a5b912c..f471687 100644
 --- a/src/video/video_player.h
 +++ b/src/video/video_player.h
-@@ -63,10 +63,32 @@ void xbox_FramebufferWindowSet(uint32_t fb_va, uint32_t pitch);
+@@ -63,10 +63,35 @@ void xbox_FramebufferWindowSet(uint32_t fb_va, uint32_t pitch);
  /* Rows per displayed row: 2 for a 2x2 anti-aliased surface, else 1. */
  void xbox_FramebufferWindowSetAA(uint32_t sy);
  int  xbox_FramebufferDumpBmp(const char *path);
@@ -25690,11 +25763,14 @@ index a5b912c..32a70dd 100644
 +/* A short message on screen for ~3 s (a setting changed with a key). */
 +void xbox_FramebufferOsd(const char *text);
 +/* A menu drawn over the frame: lines separated by '\n', the first is the
-+ * title, one starting with '>' is highlighted; NULL or "" removes it. */
++ * title, one starting with '>' is highlighted, '~' in front (after the '>')
++ * makes one grey; NULL or "" removes it. */
 +void xbox_FramebufferMenu(const char *text);
 +/* A small panel at the top of the frame for `ms` milliseconds, same lines
 + * (the first is the title). Not shown while a menu is up. NULL removes it. */
 +void xbox_FramebufferHint(const char *text, unsigned ms);
++/* The same at the bottom of the frame, on its own beside the hint. */
++void xbox_FramebufferToast(const char *text, unsigned ms);
 +/* The FPS counter (F3) and borderless fullscreen (F11), from any thread. */
 +void xbox_FramebufferSetFpsOverlay(int on);
 +int  xbox_FramebufferFpsOverlayOn(void);
