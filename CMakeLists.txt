@@ -10,6 +10,25 @@ cmake_minimum_required(VERSION 3.20)
 #   4. Add any game-specific compile definitions or link libraries
 # ============================================================================
 
+# Linux: name every missing tool and library at once, before CMake stops at the
+# first (issue #12). Once per build folder; the portable build has its own set.
+option(SSX3_DEPS_CHECK "Linux: check the build's dependencies first" ON)
+if(CMAKE_HOST_UNIX AND NOT CMAKE_HOST_APPLE AND NOT EMSCRIPTEN AND NOT CMAKE_TOOLCHAIN_FILE
+        AND SSX3_DEPS_CHECK AND NOT SSX3_DEPS_FOUND)
+    set(SSX3_CC "$ENV{CC}")
+    if(CMAKE_C_COMPILER)
+        set(SSX3_CC "${CMAKE_C_COMPILER}")
+    endif()
+    execute_process(COMMAND ${CMAKE_COMMAND} -E env "CC=${SSX3_CC}"
+                    bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/linux-deps.sh build
+                    RESULT_VARIABLE SSX3_DEPS_RESULT ERROR_VARIABLE SSX3_DEPS_TEXT)
+    if(NOT SSX3_DEPS_RESULT EQUAL 0)
+        message(FATAL_ERROR "Not everything needed to build is installed (scripts/linux-deps.sh).\n"
+                            "${SSX3_DEPS_TEXT}\nThen run cmake again. (-DSSX3_DEPS_CHECK=OFF skips this check.)")
+    endif()
+    set(SSX3_DEPS_FOUND ON CACHE INTERNAL "scripts/linux-deps.sh found everything")
+endif()
+
 project(ssx3_recomp C)
 
 # Static C runtime: the release runs without the Visual C++ Redistributable

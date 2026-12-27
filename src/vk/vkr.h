@@ -5,6 +5,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* The Vulkan version asked for, 1.4 (VK_API_VERSION_1_4; older headers lack the name). */
+#define VKR_API_VERSION VK_MAKE_API_VERSION(0, 1, 4, 0)
+
 /* One vertex after the vertex program (mirrors Nv2aVshOutput). */
 typedef struct {
     float pos[4];           /* x, y pixels; z depth-buffer units; w clip w */

@@ -29,6 +29,9 @@
 
 /* Fetched from the device: loaders before Vulkan 1.4 (Ubuntu 24.04's 1.3.275)
  * do not export vkCmdPushDescriptorSet, and a 1.3 driver has only the KHR one. */
+#ifndef VK_VERSION_1_4              /* headers from before it (Ubuntu 24.04, Debian 12): the 1.3 way */
+#define PFN_vkCmdPushDescriptorSet PFN_vkCmdPushDescriptorSetKHR
+#endif
 static PFN_vkCmdPushDescriptorSet vkr_push_desc;
 #define vkCmdPushDescriptorSet vkr_push_desc
 
@@ -1353,7 +1356,9 @@ VkrContext *vkr_create(void)
     float prio = 1.0f;
     VkDeviceQueueCreateInfo qi = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
     VkPhysicalDeviceVulkan13Features f13 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+#ifdef VK_VERSION_1_4
     VkPhysicalDeviceVulkan14Features f14 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_FEATURES};
+#endif
     VkDeviceCreateInfo di = {VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     VkCommandPoolCreateInfo pci = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     VkCommandBufferAllocateInfo cai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
@@ -1367,7 +1372,7 @@ VkrContext *vkr_create(void)
     c->bc7 = -1;
     c->tex_mips = -1;
     c->cur_off = -1;
-    app.pApplicationName = "ssx3"; app.apiVersion = VK_API_VERSION_1_4;
+    app.pApplicationName = "ssx3"; app.apiVersion = VKR_API_VERSION;
     ii.pApplicationInfo = &app;
     if (vkCreateInstance(&ii, NULL, &c->inst) != VK_SUCCESS) goto fail;
     if ((c->phys = vkr_pick_device(c->inst, 1)) == VK_NULL_HANDLE) goto fail;
@@ -1462,10 +1467,13 @@ VkrContext *vkr_create(void)
         di.pEnabledFeatures = &en;
     }
     f13.dynamicRendering = VK_TRUE; f13.synchronization2 = VK_TRUE;
+#ifdef VK_VERSION_1_4
     if (VK_API_VERSION_MINOR(dev_api) >= 4 || VK_API_VERSION_MAJOR(dev_api) > 1) {
         f14.pushDescriptor = VK_TRUE;
         f13.pNext = &f14;
-    } else {
+    } else
+#endif
+    {
         VkExtensionProperties ext[512];
         uint32_t ne = 512, k;
         if (vkEnumerateDeviceExtensionProperties(c->phys, NULL, &ne, ext) < 0) ne = 0;
