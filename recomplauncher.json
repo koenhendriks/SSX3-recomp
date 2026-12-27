@@ -6,14 +6,16 @@
   "inputs": [
     {
       "id": "game",
-      "label": "Your SSX 3 for the original Xbox, PAL (Europe) recommended: the folder with default.xbe and the data folder. NTSC-U (North America) support is in beta.",
-      "help": "The files from your own disc, extracted (title id 4541003C). For the best experience use the PAL (European) version: it is the one this port is developed and tested on. The NTSC-U (North American) version also plays, but its support is in beta and may have problems the PAL version does not.",
-      "formats": [{ "type": "folder" }],
-      "check": { "file": "default.xbe" }
+      "label": "Your SSX 3 for the original Xbox, PAL (Europe) recommended: the disc image (.iso), or the folder with default.xbe and the data folder. NTSC-U (North America) support is in beta.",
+      "help": "From your own disc (title id 4541003C). A disc image is unpacked once, which takes about 2 GB. For the best experience use the PAL (European) version: it is the one this port is developed and tested on. The NTSC-U (North American) version also plays, but its support is in beta and may have problems the PAL version does not.",
+      "formats": [{ "type": "file", "extensions": ["iso"] }, { "type": "folder" }],
+      "check": { "file": "default.xbe", "xdvdfs": "default.xbe" },
+      "extract": "xdvdfs"
     }
   ],
   "start": {
-    "program": ["ssx3_recomp.exe"],
+    "program": ["ssx3_recomp.exe", "SSX3-recomp-x86_64.AppImage"],
+    "opens": "game",
     "env": {
       "RECOMP_GAME_DIR": "{input:game}",
       "RECOMP_SAVE_DIR": "{data}/saves",
@@ -24,11 +26,25 @@
     }
   },
   "exit_codes": {
-    "2": "default.xbe could not be read. Pick the folder with your SSX 3 files again: it needs default.xbe and the data folder.",
-    "3": "This copy of SSX 3 is not a version this download plays. It plays the PAL (European) disc and, in beta, the NTSC-U (North American) disc."
+    "2": "default.xbe could not be read. Pick your SSX 3 again: the disc image, or the folder with default.xbe and the data folder.",
+    "20": "This copy of SSX 3 is not a version this download plays. It plays the PAL (European) disc and, in beta, the NTSC-U (North American) disc.",
+    "21": "Vulkan is not installed. Install your distribution's Vulkan loader (vulkan-loader, libvulkan1 or vulkan-icd-loader) and the Vulkan driver for your graphics card."
   },
   "system": {
-    "windows": { "version": "10", "graphics": { "vulkan": "1.3" } }
+    "windows": {
+      "version": "10", "graphics": { "vulkan": "1.3" },
+      "minimum": {
+        "os": "Windows 10 or 11, 64-bit\nWindows \"N\" editions: install the Media Feature Pack",
+        "gpu": "A graphics card with Vulkan support and an up-to-date driver"
+      }
+    },
+    "linux": {
+      "glibc": "2.31", "graphics": { "vulkan": "1.3" },
+      "minimum": {
+        "os": "64-bit x86, glibc 2.31 or newer (SteamOS 3, Bazzite, Arch, Fedora, Ubuntu 22.04 and newer)",
+        "gpu": "A graphics card with a Vulkan 1.3 driver, and the Vulkan loader"
+      }
+    }
   },
   "saves": ["{data}/saves/UDATA", "{data}/saves/TDATA"],
   "folders": {
@@ -69,10 +85,11 @@
     },
     {
       "id": "fullscreen", "label": "Window", "group": "Display", "in": "args",
-      "help": "F11 in game switches too.",
+      "help": "Automatic is a window, or the full screen in Big Picture mode. F11 in game switches too.",
       "choices": [
-        { "label": "Windowed", "args": [] },
-        { "label": "Fullscreen", "args": ["RECOMP_FULLSCREEN=1"] }
+        { "label": "Automatic", "args": [] },
+        { "label": "Fullscreen", "args": ["RECOMP_FULLSCREEN=1"] },
+        { "label": "Windowed", "args": ["RECOMP_FULLSCREEN=0"] }
       ]
     },
     {
@@ -86,7 +103,7 @@
     },
     {
       "id": "framerate", "label": "Frame rate", "group": "Display", "in": "args",
-      "help": "Above 60, extra frames are drawn between the game's own 60 (the game's speed is unchanged; one frame of extra delay; turns motion blur off; not at 480p). On a 144 or 165 Hz display without variable refresh, pick the display's rate.",
+      "help": "Windows only: the Linux version plays at 60. Above 60, extra frames are drawn between the game's own 60 (the game's speed is unchanged; one frame of extra delay; turns motion blur off; not at 480p). On a 144 or 165 Hz display without variable refresh, pick the display's rate.",
       "choices": [
         { "label": "60 (the game's own)", "args": [] },
         { "label": "120", "args": ["RECOMP_FPS=120"] },
@@ -220,6 +237,7 @@
     },
     {
       "id": "audio", "label": "Audio output", "group": "Audio", "in": "args",
+      "help": "5.1 surround is Windows only.",
       "choices": [
         { "label": "Stereo", "args": [] },
         { "label": "5.1 surround", "args": ["RECOMP_AUDIO_CHANNELS=6"] }

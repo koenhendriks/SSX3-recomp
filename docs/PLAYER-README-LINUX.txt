@@ -26,6 +26,11 @@ Requirements
   - The two buttons for choosing files use zenity or kdialog; without them,
     type the path
 
+RecompLauncher (https://recomplauncher.com) installs and updates this game too:
+pick your disc image or folder there once, and Play starts the game directly.
+Everything is then in the "recompdata" folder of that install, not in the place
+named under "Where your files are".
+
 Steam Deck, or Steam on any PC
   1. In desktop mode: put the AppImage in a folder you keep, such as
      ~/Applications, make it executable, and start it once to choose your game

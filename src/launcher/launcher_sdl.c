@@ -1072,11 +1072,72 @@ static int gaming_mode(void)
     return (desk && !strcasecmp(desk, "gamescope")) || (ui && *ui == '1');
 }
 
+/* Started by RecompLauncher with the player's copy (recomplauncher.json's
+ * RECOMP_GAME_DIR): the page there has the settings, passed on to the game as
+ * RECOMP_<NAME>=<value> arguments. So no window, launcher.ini is not read or
+ * written, and what nobody chose is the game's own default, as in the simple
+ * window of launcher.exe. With its Easy Setup skipped there is no game folder:
+ * then this is the launcher as always. */
+static char **s_managed;            /* the arguments for the game, NULL = not so */
+
+static int under_recomplauncher(void)
+{
+    const char *rl = getenv("RECOMPLAUNCHER"), *dir = getenv("RECOMP_GAME_DIR");
+    return rl && *rl && *rl != '0' && dir && *dir;
+}
+
+/* recomplauncher.json, "exit_codes" */
+#define EXIT_NO_VULKAN 21
+
+static void settings_to_env(void)
+{
+    char buf[64];
+    SDL_DisplayMode dm;
+    /* --play has no window: the main display then. */
+    int have_dm = SDL_GetDesktopDisplayMode(s_win ? SDL_GetWindowDisplayIndex(s_win) : 0, &dm) == 0 && dm.h > 0;
+
+    env_set("RECOMP_GAME_DIR", s_path);
+    env_set("RECOMP_KEYBOARD", "1");
+    if (s_res > 0) {
+        env_set("RECOMP_RES", pick(k_res, N(k_res), s_res));
+    } else if (have_dm && dm.h >= 480) {
+        snprintf(buf, sizeof buf, "%d", dm.h);
+        env_set("RECOMP_RES", buf);
+    } else {
+        env_set("RECOMP_RES", NULL);
+    }
+    env_set("SSX3_RES_AUTO", s_res > 0 ? NULL : "1");     /* auto_quality.c may lower it */
+    /* "auto", not the monitor's W:H: a fixed shape stops the renderer
+     * following the window, and a game window that is not the monitor's
+     * shape (a tiled one) then showed bars. */
+    env_set("RECOMP_WIDESCREEN", s_aspect > 0 ? pick(k_aspect, N(k_aspect), s_aspect) : "auto");
+    env_set("RECOMP_MSAA", pick(k_msaa, N(k_msaa), s_msaa));
+    env_set("RECOMP_ANISO", pick(k_aniso, N(k_aniso), s_aniso));
+    env_set("RECOMP_DRAW_DIST", pick(k_drawdist, N(k_drawdist), s_drawdist));
+    env_set("RECOMP_SHADOW_RES", pick(k_shadows, N(k_shadows), s_shadows));
+    env_set("RECOMP_CRT", s_crt ? "1" : NULL);
+    env_set("RECOMP_FULLSCREEN", s_fullscreen || gaming_mode() ? "1" : NULL);
+    env_set("RECOMP_LANGUAGE", s_lang > 0 ? k_lang[s_lang].value : system_language());
+    env_set("RECOMP_FPS_OVERLAY", s_fps ? "1" : NULL);
+    env_set("RECOMP_MBLUR", s_mblur ? "0.5" : NULL);
+    env_set("RECOMP_CAM", s_cam ? "1" : NULL);
+    env_set("RECOMP_HDTEX", s_hdtex ? NULL : "0");
+    env_set("RECOMP_HUD_EDGES", s_hudedges ? NULL : "0");
+    env_set("RECOMP_MENU_STRETCH", s_menustretch ? "1" : NULL);
+    env_set("RECOMP_INK", s_ink ? "1" : NULL);
+    env_set("RECOMP_INK_COLOR", s_ink ? pick(k_pct, N(k_pct), s_ink_color) : NULL);
+    env_set("RECOMP_INK_SHARPEN", s_ink ? pick(k_pct, N(k_pct), s_ink_sharpen) : NULL);
+    env_set("RECOMP_INK_LINES", s_ink ? pick(k_pct, N(k_pct), s_ink_lines) : NULL);
+    env_set("RECOMP_SKIP_INTRO", s_skipintro ? "1" : "0");
+    env_set("RECOMP_FAST_BOOT", s_fastboot ? NULL : "0");
+    env_set("RECOMP_DEBUG_MENU", s_debugmenu ? "1" : NULL);
+    env_set("RECOMP_MONEY_CHEAT", s_moneycheat ? "1" : NULL);
+    env_set("RECOMP_LOG_LEVEL", pick(k_loglevel, N(k_loglevel), s_loglevel));
+}
+
 static void play(void)
 {
     char exe[PATH_MAX + 16], cwd[PATH_MAX + 16], buf[64];
-    SDL_DisplayMode dm;
-    int have_dm;
 
     snprintf(exe, sizeof exe, "%s/%s", s_dir, GAME_EXE);
     if (access(exe, X_OK)) {
@@ -1086,6 +1147,8 @@ static void play(void)
     }
 #if defined(__linux__)
     if (!dlopen("libvulkan.so.1", RTLD_LAZY)) {     /* the game links it: it would end without a word */
+        if (s_managed)
+            exit(EXIT_NO_VULKAN);
         message("Vulkan is not installed: libvulkan.so.1 was not found.\n"
                 "Install your distribution's Vulkan loader (vulkan-loader, libvulkan1 or\n"
                 "vulkan-icd-loader) and the Vulkan driver for your graphics card.");
@@ -1126,47 +1189,16 @@ static void play(void)
 #else
     saves_setup();
 #endif
-    save_settings();
-    /* --play has no window: the main display then. */
-    have_dm = SDL_GetDesktopDisplayMode(s_win ? SDL_GetWindowDisplayIndex(s_win) : 0, &dm) == 0 && dm.h > 0;
-
-    env_set("RECOMP_GAME_DIR", s_path);
-    env_set("RECOMP_KEYBOARD", "1");
-    if (s_res > 0) {
-        env_set("RECOMP_RES", pick(k_res, N(k_res), s_res));
-    } else if (have_dm && dm.h >= 480) {
-        snprintf(buf, sizeof buf, "%d", dm.h);
-        env_set("RECOMP_RES", buf);
+    if (!s_managed) {
+        save_settings();
+        settings_to_env();
     } else {
-        env_set("RECOMP_RES", NULL);
+        const char *keys = getenv("RECOMP_KEYS");
+        if (gaming_mode() && !getenv("RECOMP_FULLSCREEN"))
+            env_set("RECOMP_FULLSCREEN", "1");
+        if (keys && !file_exists(keys))
+            env_set("RECOMP_KEYS", NULL);       /* keys.ini in the data folder, beside its example */
     }
-    env_set("SSX3_RES_AUTO", s_res > 0 ? NULL : "1");     /* auto_quality.c may lower it */
-    /* "auto", not the monitor's W:H: a fixed shape stops the renderer
-     * following the window, and a game window that is not the monitor's
-     * shape (a tiled one) then showed bars. */
-    env_set("RECOMP_WIDESCREEN", s_aspect > 0 ? pick(k_aspect, N(k_aspect), s_aspect) : "auto");
-    env_set("RECOMP_MSAA", pick(k_msaa, N(k_msaa), s_msaa));
-    env_set("RECOMP_ANISO", pick(k_aniso, N(k_aniso), s_aniso));
-    env_set("RECOMP_DRAW_DIST", pick(k_drawdist, N(k_drawdist), s_drawdist));
-    env_set("RECOMP_SHADOW_RES", pick(k_shadows, N(k_shadows), s_shadows));
-    env_set("RECOMP_CRT", s_crt ? "1" : NULL);
-    env_set("RECOMP_FULLSCREEN", s_fullscreen || gaming_mode() ? "1" : NULL);
-    env_set("RECOMP_LANGUAGE", s_lang > 0 ? k_lang[s_lang].value : system_language());
-    env_set("RECOMP_FPS_OVERLAY", s_fps ? "1" : NULL);
-    env_set("RECOMP_MBLUR", s_mblur ? "0.5" : NULL);
-    env_set("RECOMP_CAM", s_cam ? "1" : NULL);
-    env_set("RECOMP_HDTEX", s_hdtex ? NULL : "0");
-    env_set("RECOMP_HUD_EDGES", s_hudedges ? NULL : "0");
-    env_set("RECOMP_MENU_STRETCH", s_menustretch ? "1" : NULL);
-    env_set("RECOMP_INK", s_ink ? "1" : NULL);
-    env_set("RECOMP_INK_COLOR", s_ink ? pick(k_pct, N(k_pct), s_ink_color) : NULL);
-    env_set("RECOMP_INK_SHARPEN", s_ink ? pick(k_pct, N(k_pct), s_ink_sharpen) : NULL);
-    env_set("RECOMP_INK_LINES", s_ink ? pick(k_pct, N(k_pct), s_ink_lines) : NULL);
-    env_set("RECOMP_SKIP_INTRO", s_skipintro ? "1" : "0");
-    env_set("RECOMP_FAST_BOOT", s_fastboot ? NULL : "0");
-    env_set("RECOMP_DEBUG_MENU", s_debugmenu ? "1" : NULL);
-    env_set("RECOMP_MONEY_CHEAT", s_moneycheat ? "1" : NULL);
-    env_set("RECOMP_LOG_LEVEL", pick(k_loglevel, N(k_loglevel), s_loglevel));
     if (!getenv("RECOMP_USB_PADS")) {
         int pads = pad_count();
         snprintf(buf, sizeof buf, "%d", pads < 1 ? 1 : pads > 4 ? 4 : pads);
@@ -1174,7 +1206,8 @@ static void play(void)
     }
 
     game_cwd(cwd, sizeof cwd);
-    mods_save();
+    if (!s_managed)
+        mods_save();
 
     if (!isatty(STDERR_FILENO)) {
         char logs[PATH_MAX], path[PATH_MAX + 64];
@@ -1211,7 +1244,9 @@ static void play(void)
     }
     {
         char *argv[] = { exe, NULL };
-        execv(exe, argv);
+        if (s_managed)
+            s_managed[0] = exe;
+        execv(exe, s_managed ? s_managed : argv);
     }
     fprintf(stderr, "launcher: could not start %s: %s\n", exe, strerror(errno));
     exit(1);
@@ -1765,6 +1800,12 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "--play")) {
         if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {
             fprintf(stderr, "launcher: SDL_Init: %s\n", SDL_GetError());
+            return 1;
+        }
+        if (under_recomplauncher()) {
+            s_managed = argv + 1;           /* [0], "--play", becomes the program's name */
+            update_pads();
+            play();                     /* what is wrong with the copy, the game's exit code says */
             return 1;
         }
         ini_load();

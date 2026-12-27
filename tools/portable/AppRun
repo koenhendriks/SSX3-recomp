@@ -4,5 +4,11 @@
 # goes to one folder of the player's (SSX3_DATA_DIR, src/launcher/launcher_sdl.c).
 here=$(dirname "$(readlink -f "$0")")
 export SSX3_DATA_DIR="${SSX3_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/ssx3-recomp}"
+# Under RecompLauncher everything written goes in the folder it names, and with the
+# player's copy given (recomplauncher.json) Play starts the game, not the launcher.
+if [ -n "$RECOMPLAUNCHER_DATA" ]; then
+    SSX3_DATA_DIR=$RECOMPLAUNCHER_DATA
+    [ -z "$RECOMP_GAME_DIR" ] || set -- --play "$@"
+fi
 mkdir -p "$SSX3_DATA_DIR"
 exec "$here/usr/bin/launcher" "$@"

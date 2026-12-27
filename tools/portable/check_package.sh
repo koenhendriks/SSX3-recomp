@@ -12,7 +12,7 @@ chmod +x "$IMG"
 cd "$T/squashfs-root"
 find . ! -type d -printf '%P\n' | sort > "$T/files"
 
-unknown=$(grep -vxE 'AppRun|\.DirIcon|ssx3-recomp\.(desktop|svg)|usr/bin/(launcher|ssx3_recomp|ssx3_recomp_ntsc|keys\.example\.ini)|usr/lib/libSDL2(_ttf)?-2\.0\.so\.0|usr/hd-textures/([0-9a-f]+-)+[0-9a-f]+\.dds|usr/hd-textures/(ssx3_map|README)\.txt|usr/share/doc/ssx3-recomp/((LICENSE|README)|licenses/[A-Za-z0-9_-]+)\.txt' "$T/files" || true)
+unknown=$(grep -vxE 'AppRun|\.DirIcon|ssx3-recomp\.(desktop|svg)|recomplauncher\.json|usr/bin/(launcher|ssx3_recomp|ssx3_recomp_ntsc|keys\.example\.ini)|usr/lib/libSDL2(_ttf)?-2\.0\.so\.0|usr/hd-textures/([0-9a-f]+-)+[0-9a-f]+\.dds|usr/hd-textures/(ssx3_map|README)\.txt|usr/share/doc/ssx3-recomp/((LICENSE|README)|licenses/[A-Za-z0-9_-]+)\.txt' "$T/files" || true)
 [ -z "$unknown" ] || { echo "not on the list of what the package may hold:" >&2; echo "$unknown" >&2; exit 1; }
 while read -r f; do
     if [ "$(head -c 4 "$f" | tr -d '\0')" = XBEH ]; then echo "an Xbox executable: $f" >&2; exit 1; fi
