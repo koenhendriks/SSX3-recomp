@@ -11,9 +11,9 @@
  * Play, everything else on its default) and, behind "Show advanced", the one
  * with every setting, whose Play warns first.
  *
- * Plain Win32 (no runtime to install). Controllers are listed from XInput,
- * refreshed every second; player N is XInput slot N-1, which is how the
- * game assigns them. With "Check for updates" on, one request at start asks
+ * Plain Win32 (no runtime to install). Controllers are listed through the
+ * toolkit's sdl_pads.c, refreshed every second; player N is its port N-1,
+ * which is how the game assigns them. With "Check for updates" on, one request at start asks
  * GitHub for the latest release and says when it is newer than this one.
  */
 #ifndef WIN32_LEAN_AND_MEAN
@@ -25,7 +25,7 @@
 #include <shellapi.h>
 #include <shobjidl.h>
 #include <shlobj.h>
-#include <xinput.h>
+#include "sdl_pads.h"
 #include <winhttp.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -294,34 +294,9 @@ static void update_pads(void)
 {
     DWORD i;
     for (i = 0; i < 4; i++) {
-        XINPUT_STATE xs;
-        char t[160];
-        if (XInputGetState(i, &xs) == ERROR_SUCCESS) {
-            XINPUT_CAPABILITIES cap;
-            XINPUT_BATTERY_INFORMATION bat;
-            const char *kind = "Controller", *power = "";
-            if (XInputGetCapabilities(i, 0, &cap) == ERROR_SUCCESS) {
-                switch (cap.SubType) {
-                case XINPUT_DEVSUBTYPE_WHEEL:        kind = "Wheel"; break;
-                case XINPUT_DEVSUBTYPE_ARCADE_STICK: kind = "Arcade stick"; break;
-                case XINPUT_DEVSUBTYPE_FLIGHT_STICK: kind = "Flight stick"; break;
-                case XINPUT_DEVSUBTYPE_DANCE_PAD:    kind = "Dance pad"; break;
-                case XINPUT_DEVSUBTYPE_GUITAR:
-                case XINPUT_DEVSUBTYPE_GUITAR_ALTERNATE:
-                case XINPUT_DEVSUBTYPE_GUITAR_BASS:  kind = "Guitar"; break;
-                case XINPUT_DEVSUBTYPE_DRUM_KIT:     kind = "Drum kit"; break;
-                default: break;
-                }
-            }
-            if (XInputGetBatteryInformation(i, BATTERY_DEVTYPE_GAMEPAD, &bat) == ERROR_SUCCESS) {
-                if (bat.BatteryType == BATTERY_TYPE_WIRED)
-                    power = ", wired";
-                else if (bat.BatteryType != BATTERY_TYPE_DISCONNECTED && bat.BatteryType != BATTERY_TYPE_UNKNOWN)
-                    power = bat.BatteryLevel == BATTERY_LEVEL_FULL ? ", battery full"
-                          : bat.BatteryLevel == BATTERY_LEVEL_MEDIUM ? ", battery medium"
-                          : bat.BatteryLevel == BATTERY_LEVEL_LOW ? ", battery low" : ", battery empty";
-            }
-            snprintf(t, sizeof t, "Player %lu:  %s connected%s", (unsigned long)i + 1, kind, power);
+        char t[160], pad[128];
+        if (sdl_pads_describe(i, pad, sizeof pad)) {
+            snprintf(t, sizeof t, "Player %lu:  %s", (unsigned long)i + 1, pad);
         } else if (i == 0) {
             snprintf(t, sizeof t, "Player 1:  keyboard (no controller connected)");
         } else {
@@ -938,7 +913,7 @@ static int pad_raw(DWORD p, int *raw)
     XINPUT_STATE xs;
     int i;
     memset(raw, 0, NSRC * sizeof *raw);
-    if (XInputGetState(p, &xs) != ERROR_SUCCESS)
+    if (sdl_pads_get_state(p, &xs) != ERROR_SUCCESS)
         return 0;
     for (i = 0; i < 14; i++)
         raw[i] = (xs.Gamepad.wButtons & bit[i]) ? 32767 : 0;

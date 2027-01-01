@@ -27,8 +27,10 @@ Requirements
   - Windows "N" editions: install the Media Feature Pack
 
 Controls
-  An Xbox / XInput controller works without setup (rumble included);
-  plug in two or more before pressing Play for Multi Play.
+  An Xbox, DualSense or other common controller works without setup (rumble
+  included); plug in two or more before pressing Play for Multi Play.
+  The game shows Xbox buttons. On a PlayStation controller A B X Y are Cross,
+  Circle, Square and Triangle, Back is Create and Start is Options.
   Keyboard (player 1): Enter = Start, Z X A S = A B X Y, arrows = d-pad,
   numpad 8/4/2/6 = left stick, 1 / 3 = triggers. To change the keys or the
   controller layout, press Controls... in the launcher: click a box, then

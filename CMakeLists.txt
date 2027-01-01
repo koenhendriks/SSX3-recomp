@@ -292,7 +292,7 @@ endif()
 if(WIN32)
     add_executable(ssx3_launcher WIN32 src/launcher/launcher.c)
     set_target_properties(ssx3_launcher PROPERTIES OUTPUT_NAME launcher)
-    target_link_libraries(ssx3_launcher PRIVATE comctl32 ole32 shell32 xinput winhttp)
+    target_link_libraries(ssx3_launcher PRIVATE comctl32 ole32 shell32 xbox_sdl_pads winhttp)
     target_include_directories(ssx3_launcher PRIVATE ${CMAKE_BINARY_DIR})   # build_info.h
     add_dependencies(ssx3_launcher ssx3_build_info)
 else()

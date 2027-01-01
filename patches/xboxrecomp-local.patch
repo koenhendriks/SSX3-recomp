@@ -522,13 +522,36 @@ index 281b4d2..10a04a9 100644
  {
      /* Linear formats (0x10-0x41 range excludes the non-LIN 0x19-0x3C range) */
 diff --git a/src/input/CMakeLists.txt b/src/input/CMakeLists.txt
-index ae6228d..18f6582 100644
+index ae6228d..1c61b08 100644
 --- a/src/input/CMakeLists.txt
 +++ b/src/input/CMakeLists.txt
-@@ -23,6 +23,9 @@ if(WIN32)
+@@ -21,8 +21,30 @@ if(WIN32)
+     # this. XINPUT1_4.dll is part of Windows since 8. The Windows SDK's
+     # xinput.lib already imports 1_4 and the SDK has no xinput1_4.lib, so
      # MSVC keeps the plain name. tests/input_xinput_imports checks the result.
-     target_link_libraries(xbox_input PUBLIC platform
-         $<IF:$<BOOL:${MINGW}>,xinput1_4,xinput>)
+-    target_link_libraries(xbox_input PUBLIC platform
+-        $<IF:$<BOOL:${MINGW}>,xinput1_4,xinput>)
++    set(XBOX_XINPUT_LIB $<IF:$<BOOL:${MINGW}>,xinput1_4,xinput>)
++    # SDL2 reads every controller (XInput only sees Xbox pads), built from
++    # source as a static library: nothing to install, no DLL to ship.
++    include(FetchContent)
++    set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)   # SDL takes our CMAKE_MSVC_RUNTIME_LIBRARY
++    set(SDL_SHARED OFF CACHE BOOL "" FORCE)
++    set(SDL_STATIC ON CACHE BOOL "" FORCE)
++    set(SDL_TEST OFF CACHE BOOL "" FORCE)
++    set(SDL_AUDIO OFF CACHE BOOL "" FORCE)
++    set(SDL_RENDER OFF CACHE BOOL "" FORCE)
++    set(SDL2_DISABLE_INSTALL ON CACHE BOOL "" FORCE)
++    set(SDL2_DISABLE_UNINSTALL ON CACHE BOOL "" FORCE)
++    FetchContent_Declare(SDL2
++        GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
++        GIT_TAG        release-2.32.10
++        GIT_SHALLOW    TRUE)
++    FetchContent_MakeAvailable(SDL2)
++    add_library(xbox_sdl_pads STATIC sdl_pads.c)
++    target_include_directories(xbox_sdl_pads PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
++    target_link_libraries(xbox_sdl_pads PUBLIC ${XBOX_XINPUT_LIB} PRIVATE SDL2::SDL2-static)
++    target_link_libraries(xbox_input PUBLIC platform ${XBOX_XINPUT_LIB} xbox_sdl_pads)
 +elseif(EMSCRIPTEN)
 +    # Browser: the page hands pads and keys over (xinput_device.c web_pad).
 +    target_link_libraries(xbox_input PUBLIC platform)
@@ -584,11 +607,343 @@ index 59eafd1..b089fc5 100644
  
  /* The pad the held keys make, through the one map, resolved by the mapping
   * rules (input_map.h). Moves the packet number on every call, as the title
+diff --git a/src/input/sdl_pads.c b/src/input/sdl_pads.c
+new file mode 100644
+index 0000000..2804a56
+--- /dev/null
++++ b/src/input/sdl_pads.c
+@@ -0,0 +1,291 @@
++/**
++ * Host controllers through SDL2 (see sdl_pads.h).
++ *
++ * Only the pad thread calls SDL: device arrival reaches SDL as window
++ * messages on the thread that started it, and guest threads pump none.
++ * Everyone else reads the copy it leaves under s_lock.
++ */
++#define SDL_MAIN_HANDLED
++#include <SDL.h>
++#include "sdl_pads.h"
++#include <stdio.h>
++#include <string.h>
++
++typedef struct {
++    /* pad thread only */
++    SDL_GameController *ctl;
++    SDL_JoystickID      id;
++    /* under s_lock */
++    BOOL             on;
++    XINPUT_STATE     state;
++    char             text[128];
++    XINPUT_VIBRATION vib;
++    BOOL             vib_new;
++} Pad;
++
++static Pad              s_pads[XUSER_MAX_COUNT];
++static CRITICAL_SECTION s_lock;
++static HANDLE           s_ready;        /* the first pass is done, or SDL failed */
++static volatile LONG    s_running;
++static INIT_ONCE        s_once = INIT_ONCE_STATIC_INIT;
++
++static const char *power_words(SDL_GameController *c)
++{
++    switch (SDL_JoystickCurrentPowerLevel(SDL_GameControllerGetJoystick(c))) {
++    case SDL_JOYSTICK_POWER_WIRED:  return ", wired";
++    case SDL_JOYSTICK_POWER_FULL:   return ", battery full";
++    case SDL_JOYSTICK_POWER_MEDIUM: return ", battery medium";
++    case SDL_JOYSTICK_POWER_LOW:    return ", battery low";
++    case SDL_JOYSTICK_POWER_EMPTY:  return ", battery empty";
++    default:                        return "";
++    }
++}
++
++static void read_pad(SDL_GameController *c, XINPUT_GAMEPAD *g)
++{
++    static const struct { SDL_GameControllerButton from; WORD to; } k[] = {
++        {SDL_CONTROLLER_BUTTON_A, XINPUT_GAMEPAD_A},
++        {SDL_CONTROLLER_BUTTON_B, XINPUT_GAMEPAD_B},
++        {SDL_CONTROLLER_BUTTON_X, XINPUT_GAMEPAD_X},
++        {SDL_CONTROLLER_BUTTON_Y, XINPUT_GAMEPAD_Y},
++        {SDL_CONTROLLER_BUTTON_START, XINPUT_GAMEPAD_START},
++        {SDL_CONTROLLER_BUTTON_BACK, XINPUT_GAMEPAD_BACK},
++        {SDL_CONTROLLER_BUTTON_LEFTSTICK, XINPUT_GAMEPAD_LEFT_THUMB},
++        {SDL_CONTROLLER_BUTTON_RIGHTSTICK, XINPUT_GAMEPAD_RIGHT_THUMB},
++        {SDL_CONTROLLER_BUTTON_LEFTSHOULDER, XINPUT_GAMEPAD_LEFT_SHOULDER},
++        {SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, XINPUT_GAMEPAD_RIGHT_SHOULDER},
++        {SDL_CONTROLLER_BUTTON_DPAD_UP, XINPUT_GAMEPAD_DPAD_UP},
++        {SDL_CONTROLLER_BUTTON_DPAD_DOWN, XINPUT_GAMEPAD_DPAD_DOWN},
++        {SDL_CONTROLLER_BUTTON_DPAD_LEFT, XINPUT_GAMEPAD_DPAD_LEFT},
++        {SDL_CONTROLLER_BUTTON_DPAD_RIGHT, XINPUT_GAMEPAD_DPAD_RIGHT},
++    };
++    size_t i;
++    memset(g, 0, sizeof *g);
++    for (i = 0; i < sizeof k / sizeof k[0]; i++)
++        if (SDL_GameControllerGetButton(c, k[i].from))
++            g->wButtons |= k[i].to;
++    g->bLeftTrigger  = (BYTE)(SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERLEFT) >> 7);
++    g->bRightTrigger = (BYTE)(SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) >> 7);
++    /* SDL's Y points down. -1 - y cannot overflow at -32768. */
++    g->sThumbLX = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTX);
++    g->sThumbLY = (SHORT)(-1 - SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTY));
++    g->sThumbRX = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTX);
++    g->sThumbRY = (SHORT)(-1 - SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTY));
++}
++
++/* Drop unplugged pads, open new ones in the first free port, and refresh
++ * the descriptions (the battery level changes). */
++static void scan_pads(void)
++{
++    int i, p, n;
++
++    for (p = 0; p < XUSER_MAX_COUNT; p++) {
++        Pad *d = &s_pads[p];
++        char text[sizeof d->text];
++        const char *name;
++        if (!d->ctl)
++            continue;
++        if (!SDL_GameControllerGetAttached(d->ctl)) {
++            SDL_GameControllerClose(d->ctl);
++            d->ctl = NULL;
++            EnterCriticalSection(&s_lock);
++            d->on = FALSE;
++            d->vib_new = FALSE;
++            LeaveCriticalSection(&s_lock);
++            fprintf(stderr, "[INPUT] controller %d unplugged\n", p + 1);
++            continue;
++        }
++        name = SDL_GameControllerName(d->ctl);
++        snprintf(text, sizeof text, "%s%s", name ? name : "Controller", power_words(d->ctl));
++        EnterCriticalSection(&s_lock);
++        memcpy(d->text, text, sizeof text);
++        LeaveCriticalSection(&s_lock);
++    }
++
++    n = SDL_NumJoysticks();
++    for (i = 0; i < n; i++) {
++        SDL_JoystickID id = SDL_JoystickGetDeviceInstanceID(i);
++        int slot = -1, open = 0;
++        const char *name;
++        Pad *d;
++        if (id < 0 || !SDL_IsGameController(i))
++            continue;
++        for (p = XUSER_MAX_COUNT - 1; p >= 0; p--) {
++            if (!s_pads[p].ctl)
++                slot = p;
++            else if (s_pads[p].id == id)
++                open = 1;
++        }
++        if (open || slot < 0)
++            continue;
++        d = &s_pads[slot];
++        d->ctl = SDL_GameControllerOpen(i);
++        if (!d->ctl)
++            continue;
++        /* The opened pad's own: the list may have moved since. */
++        d->id = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(d->ctl));
++        name = SDL_GameControllerName(d->ctl);
++        EnterCriticalSection(&s_lock);
++        snprintf(d->text, sizeof d->text, "%s%s", name ? name : "Controller", power_words(d->ctl));
++        read_pad(d->ctl, &d->state.Gamepad);
++        d->state.dwPacketNumber++;
++        d->vib_new = FALSE;
++        d->on = TRUE;
++        LeaveCriticalSection(&s_lock);
++        fprintf(stderr, "[INPUT] controller %d: %s\n", slot + 1, name ? name : "(no name)");
++    }
++}
++
++static DWORD WINAPI pad_thread(LPVOID unused)
++{
++    ULONGLONG next_scan = 0;
++    (void)unused;
++
++    SDL_SetMainReady();
++    SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
++    /* Keep reading pads while the game is in the background, as XInput does. */
++    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
++    /* Rumble over Bluetooth needs the pads' extended reports. */
++    SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS4_RUMBLE, "1");
++    SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS5_RUMBLE, "1");
++    if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) {
++        fprintf(stderr, "[INPUT] SDL did not start (%s): XInput controllers only\n", SDL_GetError());
++        SetEvent(s_ready);
++        return 0;
++    }
++
++    for (;;) {
++        MSG msg;
++        int p;
++        /* SDL_PumpEvents pumps window messages only with SDL video running;
++         * the joystick code's hidden windows need them for new devices. */
++        while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE))
++            DispatchMessageA(&msg);
++        SDL_PumpEvents();
++        SDL_GameControllerUpdate();
++        SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
++
++        if (GetTickCount64() >= next_scan) {
++            scan_pads();
++            next_scan = GetTickCount64() + 500;
++        }
++        for (p = 0; p < XUSER_MAX_COUNT; p++) {
++            Pad *d = &s_pads[p];
++            XINPUT_GAMEPAD g;
++            XINPUT_VIBRATION v = {0, 0};
++            BOOL rumble;
++            if (!d->ctl)
++                continue;
++            read_pad(d->ctl, &g);
++            EnterCriticalSection(&s_lock);
++            if (memcmp(&g, &d->state.Gamepad, sizeof g) != 0) {
++                d->state.Gamepad = g;
++                d->state.dwPacketNumber++;
++            }
++            rumble = d->vib_new;
++            if (rumble) {
++                v = d->vib;
++                d->vib_new = FALSE;
++            }
++            LeaveCriticalSection(&s_lock);
++            if (rumble)
++                SDL_GameControllerRumble(d->ctl, v.wLeftMotorSpeed, v.wRightMotorSpeed, 0xFFFF);
++        }
++        if (!s_running) {
++            InterlockedExchange(&s_running, 1);
++            SetEvent(s_ready);
++        }
++        Sleep(4);
++    }
++}
++
++static BOOL CALLBACK start_once(PINIT_ONCE once, PVOID param, PVOID *ctx)
++{
++    HANDLE t;
++    (void)once; (void)param; (void)ctx;
++    InitializeCriticalSection(&s_lock);
++    s_ready = CreateEventA(NULL, TRUE, FALSE, NULL);
++    if (!s_ready)
++        return TRUE;
++    t = CreateThread(NULL, 0, pad_thread, NULL, 0, NULL);
++    if (t) {
++        CloseHandle(t);
++        WaitForSingleObject(s_ready, 5000);
++    }
++    return TRUE;
++}
++
++BOOL sdl_pads_start(void)
++{
++    InitOnceExecuteOnce(&s_once, start_once, NULL, NULL);
++    return s_running != 0;
++}
++
++DWORD sdl_pads_get_state(DWORD port, XINPUT_STATE *state)
++{
++    DWORD r = ERROR_DEVICE_NOT_CONNECTED;
++    if (!sdl_pads_start())
++        return XInputGetState(port, state);
++    if (port >= XUSER_MAX_COUNT)
++        return r;
++    EnterCriticalSection(&s_lock);
++    if (s_pads[port].on) {
++        *state = s_pads[port].state;
++        r = ERROR_SUCCESS;
++    }
++    LeaveCriticalSection(&s_lock);
++    return r;
++}
++
++DWORD sdl_pads_set_state(DWORD port, const XINPUT_VIBRATION *vib)
++{
++    DWORD r = ERROR_DEVICE_NOT_CONNECTED;
++    if (!sdl_pads_start()) {
++        XINPUT_VIBRATION v = *vib;
++        return XInputSetState(port, &v);
++    }
++    if (port >= XUSER_MAX_COUNT)
++        return r;
++    EnterCriticalSection(&s_lock);
++    if (s_pads[port].on) {
++        s_pads[port].vib = *vib;
++        s_pads[port].vib_new = TRUE;
++        r = ERROR_SUCCESS;
++    }
++    LeaveCriticalSection(&s_lock);
++    return r;
++}
++
++static BOOL xinput_describe(DWORD port, char *text, size_t size)
++{
++    XINPUT_STATE st;
++    XINPUT_BATTERY_INFORMATION b;
++    const char *power = "";
++    if (XInputGetState(port, &st) != ERROR_SUCCESS)
++        return FALSE;
++    if (XInputGetBatteryInformation(port, BATTERY_DEVTYPE_GAMEPAD, &b) == ERROR_SUCCESS) {
++        if (b.BatteryType == BATTERY_TYPE_WIRED)
++            power = ", wired";
++        else if (b.BatteryType != BATTERY_TYPE_DISCONNECTED && b.BatteryType != BATTERY_TYPE_UNKNOWN)
++            power = b.BatteryLevel == BATTERY_LEVEL_FULL ? ", battery full"
++                  : b.BatteryLevel == BATTERY_LEVEL_MEDIUM ? ", battery medium"
++                  : b.BatteryLevel == BATTERY_LEVEL_LOW ? ", battery low" : ", battery empty";
++    }
++    snprintf(text, size, "Xbox controller%s", power);
++    return TRUE;
++}
++
++BOOL sdl_pads_describe(DWORD port, char *text, size_t size)
++{
++    BOOL on;
++    if (!sdl_pads_start())
++        return xinput_describe(port, text, size);
++    if (port >= XUSER_MAX_COUNT)
++        return FALSE;
++    EnterCriticalSection(&s_lock);
++    on = s_pads[port].on;
++    if (on)
++        snprintf(text, size, "%s", s_pads[port].text);
++    LeaveCriticalSection(&s_lock);
++    return on;
++}
+diff --git a/src/input/sdl_pads.h b/src/input/sdl_pads.h
+new file mode 100644
+index 0000000..fb9b286
+--- /dev/null
++++ b/src/input/sdl_pads.h
+@@ -0,0 +1,21 @@
++/**
++ * Windows: every host controller (DualSense, DualShock, Xbox, Switch, ...)
++ * read through SDL2 and handed out as XInput state, so callers keep one
++ * format. XInput alone only sees Xbox pads; it stays as the fallback when
++ * SDL cannot start. Callable from any thread.
++ */
++#ifndef SDL_PADS_H
++#define SDL_PADS_H
++
++#include <windows.h>
++#include <xinput.h>
++
++/* Starts the pad thread on the first call. TRUE when SDL is in use. */
++BOOL  sdl_pads_start(void);
++/* As XInputGetState / XInputSetState, ports 0..3. */
++DWORD sdl_pads_get_state(DWORD port, XINPUT_STATE *state);
++DWORD sdl_pads_set_state(DWORD port, const XINPUT_VIBRATION *vib);
++/* "DualSense Wireless Controller, battery full"; FALSE for an empty port. */
++BOOL  sdl_pads_describe(DWORD port, char *text, size_t size);
++
++#endif /* SDL_PADS_H */
 diff --git a/src/input/xinput_device.c b/src/input/xinput_device.c
-index 5175387..85dc2a4 100644
+index 5175387..8506731 100644
 --- a/src/input/xinput_device.c
 +++ b/src/input/xinput_device.c
-@@ -13,8 +13,257 @@
+@@ -6,15 +6,264 @@
+  * (analog buttons as bytes, separate trigger channels) and the host
+  * (digital face buttons, trigger axes).
+  *
+- *   _WIN32 -> Windows XInput
++ *   _WIN32 -> SDL2 GameController, or XInput if SDL fails (sdl_pads.c)
+  *   POSIX  -> SDL2 GameController
+  */
+ 
  #include "xinput_xbox.h"
  #include "keyboard.h"
  #include "mkb_input.h"
@@ -855,7 +1210,7 @@ index 5175387..85dc2a4 100644
          return;
      pState->Gamepad.wButtons |= kb.Gamepad.wButtons;
      for (i = 0; i < 8; i++)
-@@ -48,6 +297,20 @@ static void keyboard_merge(XBOX_INPUT_STATE *pState)
+@@ -48,12 +297,27 @@ static void keyboard_merge(XBOX_INPUT_STATE *pState)
      pState->dwPacketNumber = kb.dwPacketNumber;
  }
  
@@ -875,8 +1230,24 @@ index 5175387..85dc2a4 100644
 +
  /* ======================================================================== */
  #if defined(_WIN32)
- /* ====================  XInput backend  ================================== */
-@@ -73,13 +336,13 @@ void xbox_InputInit(void)
+-/* ====================  XInput backend  ================================== */
++/* ====================  Windows backend  ================================= */
+ /* ======================================================================== */
+ 
+ #include <xinput.h>
++#include "sdl_pads.h"
+ #pragma comment(lib, "xinput.lib")
+ 
+ static BOOL  g_controller_connected[XBOX_MAX_CONTROLLERS] = { FALSE };
+@@ -66,20 +330,20 @@ void xbox_InputInit(void)
+ {
+     for (DWORD i = 0; i < XBOX_MAX_CONTROLLERS; i++) {
+         XINPUT_STATE state;
+-        DWORD result = XInputGetState(i, &state);
++        DWORD result = host_pads_off() ? ERROR_DEVICE_NOT_CONNECTED : sdl_pads_get_state(i, &state);
+         g_controller_connected[i] = (result == ERROR_SUCCESS);
+     }
+ }
  
  DWORD xbox_InputGetState(DWORD dwPort, XBOX_INPUT_STATE *pState)
  {
@@ -888,11 +1259,11 @@ index 5175387..85dc2a4 100644
          return ERROR_DEVICE_NOT_CONNECTED;
  
 -    result = XInputGetState(dwPort, &xi_state);
-+    result = host_pads_off() ? ERROR_DEVICE_NOT_CONNECTED : XInputGetState(dwPort, &xi_state);
++    result = host_pads_off() ? ERROR_DEVICE_NOT_CONNECTED : sdl_pads_get_state(dwPort, &xi_state);
      if (result != ERROR_SUCCESS) {
          g_controller_connected[dwPort] = FALSE;
          if (dwPort == 0) {
-@@ -87,7 +350,7 @@ DWORD xbox_InputGetState(DWORD dwPort, XBOX_INPUT_STATE *pState)
+@@ -87,7 +351,7 @@ DWORD xbox_InputGetState(DWORD dwPort, XBOX_INPUT_STATE *pState)
               * playable with no controller plugged in. */
              int kb;
              memset(pState, 0, sizeof *pState);
@@ -901,7 +1272,7 @@ index 5175387..85dc2a4 100644
              if (mkb_merge(dwPort, pState))
                  g_controller_connected[dwPort] = TRUE;
              if (kb || mkb_enabled())
-@@ -101,27 +364,27 @@ DWORD xbox_InputGetState(DWORD dwPort, XBOX_INPUT_STATE *pState)
+@@ -101,27 +365,27 @@ DWORD xbox_InputGetState(DWORD dwPort, XBOX_INPUT_STATE *pState)
  
      memset(pState, 0, sizeof(XBOX_INPUT_STATE));
      pState->dwPacketNumber = xi_state.dwPacketNumber;
@@ -950,7 +1321,7 @@ index 5175387..85dc2a4 100644
  
      if (dwPort == 0)
          keyboard_merge(pState);
-@@ -140,6 +403,8 @@ DWORD xbox_InputSetState(DWORD dwPort, const XBOX_VIBRATION *pVibration)
+@@ -140,10 +404,12 @@ DWORD xbox_InputSetState(DWORD dwPort, const XBOX_VIBRATION *pVibration)
  
      if (dwPort >= XBOX_MAX_CONTROLLERS || !pVibration)
          return ERROR_DEVICE_NOT_CONNECTED;
@@ -959,7 +1330,31 @@ index 5175387..85dc2a4 100644
  
      xi_vib.wLeftMotorSpeed = pVibration->wLeftMotorSpeed;
      xi_vib.wRightMotorSpeed = pVibration->wRightMotorSpeed;
-@@ -175,7 +440,86 @@ DWORD xbox_InputGetCapabilities(DWORD dwPort, DWORD dwFlags, XBOX_INPUT_CAPABILI
+-    return XInputSetState(dwPort, &xi_vib);
++    return sdl_pads_set_state(dwPort, &xi_vib);
+ }
+ 
+ BOOL xbox_InputIsConnected(DWORD dwPort)
+@@ -160,6 +426,18 @@ DWORD xbox_InputGetCapabilities(DWORD dwPort, DWORD dwFlags, XBOX_INPUT_CAPABILI
+     if (dwPort >= XBOX_MAX_CONTROLLERS || !pCaps)
+         return ERROR_DEVICE_NOT_CONNECTED;
+ 
++    if (host_pads_off())
++        return ERROR_DEVICE_NOT_CONNECTED;
++    if (sdl_pads_start()) {
++        XINPUT_STATE st;
++        result = sdl_pads_get_state(dwPort, &st);
++        if (result != ERROR_SUCCESS)
++            return result;
++        memset(pCaps, 0, sizeof *pCaps);
++        pCaps->Type = XINPUT_DEVTYPE_GAMEPAD;
++        pCaps->SubType = XINPUT_DEVSUBTYPE_GAMEPAD;
++        return ERROR_SUCCESS;
++    }
+     result = XInputGetCapabilities(dwPort, dwFlags, &xi_caps);
+     if (result != ERROR_SUCCESS) return result;
+ 
+@@ -175,7 +453,86 @@ DWORD xbox_InputGetCapabilities(DWORD dwPort, DWORD dwFlags, XBOX_INPUT_CAPABILI
  /* ====================  SDL2 GameController backend  ===================== */
  /* ======================================================================== */
  
@@ -1046,7 +1441,7 @@ index 5175387..85dc2a4 100644
  
  static SDL_GameController *g_pads[XBOX_MAX_CONTROLLERS];
  static BOOL  g_controller_connected[XBOX_MAX_CONTROLLERS];
-@@ -297,10 +641,10 @@ DWORD xbox_InputGetState(DWORD dwPort, XBOX_INPUT_STATE *pState)
+@@ -297,10 +654,10 @@ DWORD xbox_InputGetState(DWORD dwPort, XBOX_INPUT_STATE *pState)
  
      update_controllers();
      SDL_LockJoysticks();
@@ -1059,7 +1454,7 @@ index 5175387..85dc2a4 100644
              return ERROR_SUCCESS;
          return ERROR_DEVICE_NOT_CONNECTED;
      }
-@@ -308,44 +652,31 @@ DWORD xbox_InputGetState(DWORD dwPort, XBOX_INPUT_STATE *pState)
+@@ -308,44 +665,31 @@ DWORD xbox_InputGetState(DWORD dwPort, XBOX_INPUT_STATE *pState)
      memset(pState, 0, sizeof(XBOX_INPUT_STATE));
      pState->dwPacketNumber = ++g_packet[dwPort];
  
@@ -1129,7 +1524,7 @@ index 5175387..85dc2a4 100644
      SDL_UnlockJoysticks();
  
      if (dwPort == 0)
-@@ -353,6 +684,41 @@ DWORD xbox_InputGetState(DWORD dwPort, XBOX_INPUT_STATE *pState)
+@@ -353,6 +697,41 @@ DWORD xbox_InputGetState(DWORD dwPort, XBOX_INPUT_STATE *pState)
      return ERROR_SUCCESS;
  }
  
@@ -1171,7 +1566,7 @@ index 5175387..85dc2a4 100644
  DWORD xbox_InputSetState(DWORD dwPort, const XBOX_VIBRATION *pVibration)
  {
      if (dwPort >= XBOX_MAX_CONTROLLERS || !pVibration)
-@@ -409,3 +775,12 @@ DWORD xbox_InputGetCapabilities(DWORD dwPort, DWORD dwFlags, XBOX_INPUT_CAPABILI
+@@ -409,3 +788,12 @@ DWORD xbox_InputGetCapabilities(DWORD dwPort, DWORD dwFlags, XBOX_INPUT_CAPABILI
  }
  
  #endif /* _WIN32 */

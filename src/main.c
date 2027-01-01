@@ -51,8 +51,7 @@
 #endif
 #include <stdio.h>
 #ifdef _WIN32
-#include <xinput.h>
-#pragma comment(lib, "xinput.lib")
+#include "sdl_pads.h"
 #endif
 #include <stdlib.h>
 #include <stdbool.h>
@@ -1401,7 +1400,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         }
     }
 #ifdef _WIN32
-    /* RECOMP_USB_PADS: as many emulated pads as XInput controllers are
+    /* RECOMP_USB_PADS: as many emulated pads as controllers are
      * plugged in at start (1..4), so a second controller makes Multi Play
      * (2-player split-screen) available. Scripted runs (RECOMP_NO_HOST_PAD)
      * keep one; set it to force a count. */
@@ -1412,7 +1411,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
             DWORD i;
             for (i = 0; i < 4; i++) {
                 XINPUT_STATE st;
-                if (XInputGetState(i, &st) == ERROR_SUCCESS)
+                if (sdl_pads_get_state(i, &st) == ERROR_SUCCESS)
                     pads++;
             }
         }
