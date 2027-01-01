@@ -4,7 +4,8 @@
  *
  *   F1, or Back + Start on a controller, opens and closes it.
  *   Up / Down picks a line, Left / Right (or Enter / A) changes it,
- *   Esc / B closes. Opening it during a race pauses the game first.
+ *   Esc / B closes. During a race the game stands still while it is open, but
+ *   keeps being drawn, so a change shows at once (ssx3_SettingsFreeze).
  *
  * While it is open the game sees every pad at rest (xbox_InputSetBlocked);
  * the menu reads the keyboard keys and the controllers itself. Render
@@ -44,7 +45,6 @@ extern int xbox_FramebufferFpsOverlayOn(void);
 extern void xbox_FramebufferSetFullscreen(int on);
 extern int xbox_FramebufferIsFullscreen(void);
 extern void xbox_InputSetBlocked(int on);
-extern int xbox_PadInject(const char *line);
 extern uint32_t xbox_TickCountMs(void);
 
 extern void ssx3_LiveRender(int what, int value);    /* src/vk/vkr_backend.c */
@@ -175,7 +175,7 @@ static int s_touched[I_COUNT];          /* changed in the menu since the last sa
 static int s_def[I_COUNT];              /* what the launcher's defaults come out as on this PC */
 static int s_inited, s_open, s_sel, s_release_wait;
 static int s_list = -1;                 /* the achievements page: the entry chosen, -1 = not up */
-static uint32_t s_pause_at;             /* tick to pause a live race at, 0 = none */
+static volatile int s_freeze;           /* a race stands still under the menu */
 static char s_status[64];
 
 #ifdef SSX3_AUTO_QUALITY
@@ -618,14 +618,12 @@ static void set_open(int on)
             xbox_FramebufferKeyPresses(K_LEFT); xbox_FramebufferKeyPresses(K_RIGHT);
             xbox_FramebufferKeyPresses(K_RETURN); xbox_FramebufferKeyPresses(K_ESCAPE);
         }
-        /* A race keeps running under it: pause it once the game has seen
-         * the pad at rest (a press while held would not register). */
-        s_pause_at = ssx3_InGameNow() && !ssx3_InGameMenuUp() ? xbox_TickCountMs() + 300 : 0;
+        s_freeze = ssx3_InGameNow() && !ssx3_InGameMenuUp();
         log_msg(LOG_INFO, "SETTINGS", "menu: opened");
         show();
     } else {
         s_open = 0;
-        s_pause_at = 0;
+        s_freeze = 0;
         xbox_FramebufferMenu(NULL);
         s_release_wait = 1;             /* the game gets the pad back once released */
         log_msg(LOG_INFO, "SETTINGS", "menu: closed");
@@ -699,6 +697,9 @@ static void start_hint(void)
 /* Up, or on its way: achievements.c keeps its pop-ups back. */
 int ssx3_SettingsMenuOpen(void) { return s_open; }
 
+/* Opened during a race: the in-game update (sub_000CC8F0) waits. */
+int ssx3_SettingsFreeze(void) { return s_freeze; }
+
 /* From mark.c's input thread, every 50 ms. */
 void ssx3_SettingsMenuPoll(void)
 {
@@ -728,14 +729,6 @@ void ssx3_SettingsMenuPoll(void)
     }
     if (!s_open)
         return;
-
-    if (s_pause_at && (int32_t)(now - s_pause_at) >= 0) {
-        s_pause_at = 0;
-        if (ssx3_InGameNow() && !ssx3_InGameMenuUp()) {
-            xbox_PadInject("start:100");
-            log_msg(LOG_INFO, "SETTINGS", "menu: race paused");
-        }
-    }
 
     {
         int up = xbox_FramebufferKeyPresses(K_UP), down = xbox_FramebufferKeyPresses(K_DOWN);

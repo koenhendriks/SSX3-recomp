@@ -1056,12 +1056,17 @@ void sub_00076B90(void)
 extern void sub_000CC8F0_gen(void);
 extern void ssx3_CamPreUpdate(void);
 extern void ssx3_CamPostUpdate(uint32_t state);
+extern int ssx3_SettingsFreeze(void);       /* settings_menu.c */
 
 void sub_000CC8F0(void)
 {
     static int keep = -1, last = -1;
     uint32_t self = g_ecx, app;
     int want;
+    if (ssx3_SettingsFreeze()) {          /* the same moment is drawn again */
+        g_esp += 4;
+        return;
+    }
     if (keep < 0) {
         const char *e = getenv("RECOMP_FPS30");
         keep = e && *e && *e != '0';

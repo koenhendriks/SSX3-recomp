@@ -264,13 +264,14 @@ can also be edited by hand (`keys.example.ini` lists the names).
 | F7 | Boost cheat on/off | F8 | Autopilot on/off |
 | F1 | Settings menu | Back + Start | Settings menu (controller) |
 
-**Settings menu (F1, or Back + Start on a controller).** The launcher's
-settings that can change while playing, on an overlay over the game:
-resolution, anti-aliasing, texture filtering, draw distance, LOD distance, rider shadows,
-HD textures, motion blur, CRT filter, modern camera, HUD at the screen
-edges, FPS counter, fullscreen, log detail, boost cheat and autopilot. Up /
-Down picks a line, Left / Right (or Enter / A) changes it, Esc / B or F1
-closes it; opening it during a race pauses the game. Shadow quality, frame
+**Settings menu (F1, or Back + Start on a controller).** The launcher's settings
+that can change while playing, on an overlay over the game: resolution,
+anti-aliasing, texture filtering, draw distance, LOD distance, rider shadows, HD
+textures, motion blur, CRT filter, modern camera, HUD at the screen edges, FPS
+counter, fullscreen, log detail, boost cheat and autopilot. Up / Down picks a
+line, Left / Right (or Enter / A) changes it, Esc / B or F1 closes it; opening
+it during a race freezes the game behind it, so you see what a change does.
+Shadow quality, frame
 rate and audio output are listed too but take effect from the next start. **Save as
 launcher defaults** writes the choices to `launcher.ini`, so the launcher
 starts with them next time (opening with its advanced settings when they are
