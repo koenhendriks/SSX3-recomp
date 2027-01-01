@@ -4,7 +4,8 @@
  *
  *   F1, or Back + Start on a controller, opens and closes it.
  *   Up / Down picks a line, Left / Right (or Enter / A) changes it,
- *   Esc / B closes. Opening it during a race pauses the game first.
+ *   Esc / B closes. During a race the game stands still while it is open, but
+ *   keeps being drawn, so a change shows at once (ssx3_SettingsFreeze).
  *
  * While it is open the game sees every pad at rest (xbox_InputSetBlocked);
  * the menu reads the keyboard keys and the controllers itself. Render
@@ -44,7 +45,6 @@ extern int xbox_FramebufferFpsOverlayOn(void);
 extern void xbox_FramebufferSetFullscreen(int on);
 extern int xbox_FramebufferIsFullscreen(void);
 extern void xbox_InputSetBlocked(int on);
-extern int xbox_PadInject(const char *line);
 extern uint32_t xbox_TickCountMs(void);
 
 extern void ssx3_LiveRender(int what, int value);    /* src/vk/vkr_backend.c */
@@ -58,6 +58,8 @@ extern void ssx3_LiveMenuStretch(int on);            /* ssx3_overrides.c */
 extern int ssx3_LiveMenuStretchOn(void);
 extern void ssx3_LiveDrawDistSet(float mul);         /* ssx3_overrides.c */
 extern void ssx3_DrawDist(float *setting, float *in_use);
+extern void ssx3_LiveLodDistSet(float mul);
+extern float ssx3_LodDist(void);
 extern int ssx3_BoostCheatToggle(void);
 extern int ssx3_BoostCheatKept(void);
 extern int ssx3_InGameMenuUp(void);
@@ -76,7 +78,7 @@ extern int ssx3_AutopilotOn(void);
 #define K_ESCAPE 0x1B
 
 enum {
-    I_RES, I_MSAA, I_ANISO, I_DRAW, I_SHADOWS, I_SHADOWQ, I_HDTEX, I_MBLUR, I_CRT, I_CAM,
+    I_RES, I_MSAA, I_ANISO, I_DRAW, I_LOD, I_SHADOWS, I_SHADOWQ, I_HDTEX, I_MBLUR, I_CRT, I_CAM,
     I_HUD, I_MENUS, I_FPS, I_FULL, I_FRATE, I_AUDIO, I_LOG, I_BOOST, I_AUTO,
     I_ACHPOP, I_ACH, I_SAVE, I_CLOSE, I_COUNT
 };
@@ -90,6 +92,7 @@ static const char *const k_aniso[] = {"Trilinear", "4x", "8x", "16x"};
 static const int k_aniso_n[] = {0, 4, 8, 16};
 static const char *const k_draw[] = {"Normal 1x", "Far 1.5x", "Maximum 2x"};
 static const float k_draw_mul[] = {1.0f, 1.5f, 2.0f};
+static const char *const k_lod[] = {"100%", "125%", "150%", "175%", "200%", "225%", "250%", "275%", "300%"};
 static const char *const k_shadowq[] = {"Original", "High", "Ultra"};
 /* RECOMP_FPS, same order as the launcher's Frame rate list (launcher.ini) */
 static const char *const k_frate[] = {"60", "120", "144", "165", "240", "Unlimited"};
@@ -107,6 +110,7 @@ static const struct item {
     [I_MSAA]    = {"Anti-aliasing", "msaa", k_msaa, 4, 0, 2},
     [I_ANISO]   = {"Texture filtering", "aniso", k_aniso, 4, 0, 3},
     [I_DRAW]    = {"Draw distance", "draw_distance", k_draw, 3, 0, 1},
+    [I_LOD]     = {"LOD distance", "lod_distance", k_lod, 9, 0},
     [I_SHADOWS] = {"Rider shadows", NULL, k_onoff, 2, 0},
     [I_SHADOWQ] = {"Shadow quality", "shadows", k_shadowq, 3, 1, 1},
     [I_HDTEX]   = {"HD textures", "hd_textures", k_onoff, 2, 0, 1},
@@ -145,11 +149,12 @@ static int row_works(int i)
 /* The same settings in RecompLauncher's file (settings_file.c): the values as
  * recomplauncher.json has them, in the order of k_items[].values. A default is
  * written as "auto". Keep the two in step. */
-static const struct { const char *name, *values[6]; } k_file[I_COUNT] = {
+static const struct { const char *name, *values[9]; } k_file[I_COUNT] = {
     [I_RES]     = {"RECOMP_RES", {"auto", "480", "720", "1080", "1440", "2160"}},
     [I_MSAA]    = {"RECOMP_MSAA", {"0", "2", "4", "8"}},
     [I_ANISO]   = {"RECOMP_ANISO", {"0", "4", "8", "16"}},
     [I_DRAW]    = {"RECOMP_DRAW_DIST", {"1", "1.5", "2"}},
+    [I_LOD]     = {"RECOMP_LOD_DIST", {"1", "1.25", "1.5", "1.75", "2", "2.25", "2.5", "2.75", "3"}},
     [I_SHADOWQ] = {"RECOMP_SHADOW_RES", {"1", "4", "8"}},
     [I_HDTEX]   = {"RECOMP_HDTEX", {"0", "1"}},
     [I_MBLUR]   = {"RECOMP_MBLUR", {"0", "0.5"}},
@@ -170,7 +175,7 @@ static int s_touched[I_COUNT];          /* changed in the menu since the last sa
 static int s_def[I_COUNT];              /* what the launcher's defaults come out as on this PC */
 static int s_inited, s_open, s_sel, s_release_wait;
 static int s_list = -1;                 /* the achievements page: the entry chosen, -1 = not up */
-static uint32_t s_pause_at;             /* tick to pause a live race at, 0 = none */
+static volatile int s_freeze;           /* a race stands still under the menu */
 static char s_status[64];
 
 #ifdef SSX3_AUTO_QUALITY
@@ -363,6 +368,7 @@ static void read_current(void)
     s_val[I_ANISO] = pick(k_aniso_n, 4, env_int("RECOMP_ANISO", 16));
     ssx3_DrawDist(&dd, &dd_now);
     s_val[I_DRAW] = dd < 1.25f ? 0 : dd < 1.75f ? 1 : 2;
+    s_val[I_LOD] = (int)((ssx3_LodDist() - 1.0f) * 4.0f + 0.5f);
     s_val[I_SHADOWS] = ssx3_LiveShadowsOn();
     {
         const char *e = getenv("RECOMP_SHADOW_RES");
@@ -477,6 +483,7 @@ static void apply(int i)
     case I_MSAA:   ssx3_LiveRender(1, k_msaa_n[v]); break;
     case I_ANISO:  ssx3_LiveRender(2, k_aniso_n[v]); break;
     case I_DRAW:   ssx3_LiveDrawDistSet(k_draw_mul[v]); break;
+    case I_LOD:    ssx3_LiveLodDistSet(1.0f + 0.25f * v); break;
     case I_SHADOWS: ssx3_LiveShadows(v); break;
     case I_HDTEX:  s_val[i] = ssx3_LiveHdTextures(v); break;
     case I_MBLUR:
@@ -611,14 +618,12 @@ static void set_open(int on)
             xbox_FramebufferKeyPresses(K_LEFT); xbox_FramebufferKeyPresses(K_RIGHT);
             xbox_FramebufferKeyPresses(K_RETURN); xbox_FramebufferKeyPresses(K_ESCAPE);
         }
-        /* A race keeps running under it: pause it once the game has seen
-         * the pad at rest (a press while held would not register). */
-        s_pause_at = ssx3_InGameNow() && !ssx3_InGameMenuUp() ? xbox_TickCountMs() + 300 : 0;
+        s_freeze = ssx3_InGameNow() && !ssx3_InGameMenuUp();
         log_msg(LOG_INFO, "SETTINGS", "menu: opened");
         show();
     } else {
         s_open = 0;
-        s_pause_at = 0;
+        s_freeze = 0;
         xbox_FramebufferMenu(NULL);
         s_release_wait = 1;             /* the game gets the pad back once released */
         log_msg(LOG_INFO, "SETTINGS", "menu: closed");
@@ -692,6 +697,9 @@ static void start_hint(void)
 /* Up, or on its way: achievements.c keeps its pop-ups back. */
 int ssx3_SettingsMenuOpen(void) { return s_open; }
 
+/* Opened during a race: the in-game update (sub_000CC8F0) waits. */
+int ssx3_SettingsFreeze(void) { return s_freeze; }
+
 /* From mark.c's input thread, every 50 ms. */
 void ssx3_SettingsMenuPoll(void)
 {
@@ -721,14 +729,6 @@ void ssx3_SettingsMenuPoll(void)
     }
     if (!s_open)
         return;
-
-    if (s_pause_at && (int32_t)(now - s_pause_at) >= 0) {
-        s_pause_at = 0;
-        if (ssx3_InGameNow() && !ssx3_InGameMenuUp()) {
-            xbox_PadInject("start:100");
-            log_msg(LOG_INFO, "SETTINGS", "menu: race paused");
-        }
-    }
 
     {
         int up = xbox_FramebufferKeyPresses(K_UP), down = xbox_FramebufferKeyPresses(K_DOWN);

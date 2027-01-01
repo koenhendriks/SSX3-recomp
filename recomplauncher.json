@@ -164,6 +164,22 @@
       "defaults": { "RECOMP_DRAW_DIST": "auto" }
     },
     {
+      "id": "lod_distance", "label": "LOD distance", "group": "Graphics",
+      "help": "How far away slopes and other riders keep their detailed shape.",
+      "choices": [
+        { "label": "Original (100%)", "set": { "RECOMP_LOD_DIST": "auto" } },
+        { "label": "125%", "set": { "RECOMP_LOD_DIST": "1.25" } },
+        { "label": "150%", "set": { "RECOMP_LOD_DIST": "1.5" } },
+        { "label": "175%", "set": { "RECOMP_LOD_DIST": "1.75" } },
+        { "label": "200%", "set": { "RECOMP_LOD_DIST": "2" } },
+        { "label": "225%", "set": { "RECOMP_LOD_DIST": "2.25" } },
+        { "label": "250%", "set": { "RECOMP_LOD_DIST": "2.5" } },
+        { "label": "275%", "set": { "RECOMP_LOD_DIST": "2.75" } },
+        { "label": "300%", "set": { "RECOMP_LOD_DIST": "3" } }
+      ],
+      "defaults": { "RECOMP_LOD_DIST": "auto" }
+    },
+    {
       "id": "shadows", "label": "Shadows", "group": "Graphics",
       "help": "Sharpness of the riders' shadows. F6 in game too.",
       "choices": [
