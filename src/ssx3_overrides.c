@@ -367,6 +367,64 @@ void sub_001EAB40(void)
 }
 
 /*
+ * LOD distance (RECOMP_LOD_DIST, multiplier 1-3; default 1 = original): how
+ * far the finer models reach. Two things have them in a race:
+ *
+ * Terrain. The draw setup sub_000D2990 asks the terrain (0x3AA728) for the
+ * distance up to which a slope is drawn in its fine shape: +0x24C, 6000,
+ * with the blend to the coarse one right behind it. Scaled during that call
+ * only, so the blend keeps its width.
+ *
+ * Riders. sub_0001F650 (from the draw sub_00022870) picks one of three
+ * models for each rider, by depth * tan(fov) / 100: the finest below 6
+ * (0x2FD378), the middle one below 10 (0x2FD37C), else the coarse one. A
+ * zoomed-in view counts as closer. Nothing else reads the two limits.
+ *
+ * The rest of the scenery has one model for every distance.
+ */
+extern void sub_000D2990_gen(void);
+extern void sub_0001F650_gen(void);
+
+static volatile float s_lod_mul = -1.0f;    /* set from the input thread */
+
+float ssx3_LodDist(void)
+{
+    if (s_lod_mul < 0.0f) {
+        const char *e = getenv("RECOMP_LOD_DIST");
+        float mul = e && *e ? (float)atof(e) : 1.0f;
+        s_lod_mul = mul >= 1.0f ? (mul < 3.0f ? mul : 3.0f) : 1.0f;
+    }
+    return s_lod_mul;
+}
+
+void ssx3_LiveLodDistSet(float mul)
+{
+    s_lod_mul = mul;
+}
+
+void sub_000D2990(void)
+{
+    uint32_t terrain = MEM32(VA(0x003AA728));
+    float mul = ssx3_LodDist(), was;
+    if (mul == 1.0f || terrain < 0x10000u) {
+        sub_000D2990_gen();
+        return;
+    }
+    was = MEMF(terrain + 0x24C);
+    MEMF(terrain + 0x24C) = was * mul;
+    sub_000D2990_gen();
+    MEMF(terrain + 0x24C) = was;
+}
+
+void sub_0001F650(void)
+{
+    float mul = ssx3_LodDist();
+    MEMF(VA(0x002FD378)) = 6.0f * mul;
+    MEMF(VA(0x002FD37C)) = 10.0f * mul;
+    sub_0001F650_gen();
+}
+
+/*
  * The in-game renderer's visible-object lists (render object, e.g. via
  * sub_000D3740): sub_000D2540 appends patches/instances to [+0x5068] /
  * +0x506C (room for 2048), sub_000D25F0 type-7 objects to [+0x7874] /

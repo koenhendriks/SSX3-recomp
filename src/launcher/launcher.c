@@ -47,7 +47,7 @@
 
 enum {
     ID_PATH = 100, ID_BROWSE, ID_STATUS,
-    ID_RES, ID_ASPECT, ID_MSAA, ID_ANISO, ID_DRAWDIST, ID_SHADOWS, ID_AUDIO, ID_PACING, ID_PACENOTE, ID_FRAMERATE, ID_HUDEDGES, ID_MENUSTRETCH, ID_FULLSCREEN, ID_CRT,
+    ID_RES, ID_ASPECT, ID_MSAA, ID_ANISO, ID_DRAWDIST, ID_LODDIST, ID_SHADOWS, ID_AUDIO, ID_PACING, ID_PACENOTE, ID_FRAMERATE, ID_HUDEDGES, ID_MENUSTRETCH, ID_FULLSCREEN, ID_CRT,
     ID_MBLUR, ID_CAM, ID_FPS, ID_HDTEX,
     ID_SKIPINTRO, ID_FASTBOOT, ID_DEBUGMENU, ID_MONEY, ID_UPDATES, ID_LOGLEVEL, ID_ACHPOPUPS,
     ID_PAD0, ID_PAD1, ID_PAD2, ID_PAD3, ID_KEYS,
@@ -80,6 +80,17 @@ static const struct { const char *label, *value; } k_drawdist[] = {
     {"Original", "1"},
     {"Far (1.5x)", "1.5"},
     {"Maximum (2x)", "2"},
+};
+static const struct { const char *label, *value; } k_loddist[] = {
+    {"Original (100%)", "1"},
+    {"125%", "1.25"},
+    {"150%", "1.5"},
+    {"175%", "1.75"},
+    {"200%", "2"},
+    {"225%", "2.25"},
+    {"250%", "2.5"},
+    {"275%", "2.75"},
+    {"Maximum (300%)", "3"},
 };
 static const struct { const char *label, *value; } k_shadows[] = {
     {"Original (128x128)", "1"},
@@ -338,7 +349,8 @@ static void update_pads(void)
 static const struct { int id, combo; const char *key; int def; } k_settings[] = {
     {ID_RES, 1, "resolution", 0},       {ID_ASPECT, 1, "aspect", 0},
     {ID_MSAA, 1, "msaa", 2},            {ID_ANISO, 1, "aniso", 3},
-    {ID_DRAWDIST, 1, "draw_distance", 1}, {ID_SHADOWS, 1, "shadows", 1},
+    {ID_DRAWDIST, 1, "draw_distance", 1}, {ID_LODDIST, 1, "lod_distance", 0},
+    {ID_SHADOWS, 1, "shadows", 1},
     {ID_AUDIO, 1, "audio_output", 0},   {ID_PACING, 1, "pacing", 0},   {ID_LOGLEVEL, 1, "log_level", 2},
     {ID_FRAMERATE, 1, "frame_rate", 0},
     {ID_FULLSCREEN, 0, "fullscreen", 0}, {ID_CRT, 0, "crt", 0},
@@ -561,6 +573,9 @@ static void play(void)
         aa = setting(ID_DRAWDIST);
         SetEnvironmentVariableA("RECOMP_DRAW_DIST", s_advanced && aa >= 0 && aa < (int)(sizeof k_drawdist / sizeof k_drawdist[0])
                                                     ? k_drawdist[aa].value : NULL);
+        aa = setting(ID_LODDIST);
+        SetEnvironmentVariableA("RECOMP_LOD_DIST", aa >= 0 && aa < (int)(sizeof k_loddist / sizeof k_loddist[0])
+                                                   ? k_loddist[aa].value : NULL);
         aa = setting(ID_SHADOWS);
         SetEnvironmentVariableA("RECOMP_SHADOW_RES", aa >= 0 && aa < (int)(sizeof k_shadows / sizeof k_shadows[0])
                                                      ? k_shadows[aa].value : NULL);
@@ -1322,6 +1337,8 @@ static void build_advanced(void)
     LCOMBO("Texture filtering", ID_ANISO, k_aniso, xa, ya);
     ya += 30;
     LCOMBO("Draw distance", ID_DRAWDIST, k_drawdist, xa, ya);
+    ya += 30;
+    LCOMBO("LOD distance", ID_LODDIST, k_loddist, xa, ya);
     ya += 30;
     LCOMBO("Shadow quality", ID_SHADOWS, k_shadows, xa, ya);
     ya += 32;

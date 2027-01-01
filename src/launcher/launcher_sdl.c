@@ -109,6 +109,17 @@ static const Choice k_drawdist[] = {
     {"Auto (far, 1.5x; 1x on a slow PC)", NULL},
     {"Maximum (2x)", "2"},
 };
+static const Choice k_loddist[] = {
+    {"Original (100%)", "1"},
+    {"125%", "1.25"},
+    {"150%", "1.5"},
+    {"175%", "1.75"},
+    {"200%", "2"},
+    {"225%", "2.25"},
+    {"250%", "2.5"},
+    {"275%", "2.75"},
+    {"Maximum (300%)", "3"},
+};
 static const Choice k_loglevel[] = {
     {"Errors only", "error"},
     {"Warnings and errors", "warn"},
@@ -221,7 +232,7 @@ static void ini_save(void)
 /* ---- the form's state ---------------------------------------------------- */
 
 static char s_path[PATH_MAX];
-static int s_res, s_aspect, s_msaa, s_aniso, s_drawdist, s_shadows;
+static int s_res, s_aspect, s_msaa, s_aniso, s_drawdist, s_loddist, s_shadows;
 static int s_crt, s_hdtex, s_hudedges, s_menustretch, s_skipintro, s_fastboot, s_debugmenu, s_moneycheat, s_achpopups;
 static int s_ink, s_ink_color = 4, s_ink_sharpen = 4, s_ink_lines = 4;   /* Ink & Color; k_pct indices */
 static int s_fullscreen, s_fps, s_mblur, s_cam, s_lang;
@@ -473,6 +484,7 @@ static void load_settings(void)
     s_msaa = ini_int("msaa", 2);
     s_aniso = ini_int("aniso", 3);
     s_drawdist = ini_int("draw_distance", 1);
+    s_loddist = ini_int("lod_distance", 0);
     s_shadows = ini_int("shadows", 1);
     s_crt = ini_int("crt", 0);
     s_fullscreen = ini_int("fullscreen", 0);
@@ -505,6 +517,7 @@ static void save_settings(void)
     ini_set_int("msaa", s_msaa);
     ini_set_int("aniso", s_aniso);
     ini_set_int("draw_distance", s_drawdist);
+    ini_set_int("lod_distance", s_loddist);
     ini_set_int("shadows", s_shadows);
     ini_set_int("crt", s_crt);
     ini_set_int("fullscreen", s_fullscreen);
@@ -537,6 +550,7 @@ static void reset_settings(void)
     s_msaa = 2;
     s_aniso = 3;
     s_drawdist = 1;
+    s_loddist = 0;
     s_shadows = 1;
     s_crt = 0;
     s_fullscreen = 0;
@@ -1133,6 +1147,7 @@ static void settings_to_env(void)
     env_set("RECOMP_MSAA", pick(k_msaa, N(k_msaa), s_msaa));
     env_set("RECOMP_ANISO", pick(k_aniso, N(k_aniso), s_aniso));
     env_set("RECOMP_DRAW_DIST", pick(k_drawdist, N(k_drawdist), s_drawdist));
+    env_set("RECOMP_LOD_DIST", pick(k_loddist, N(k_loddist), s_loddist));
     env_set("RECOMP_SHADOW_RES", pick(k_shadows, N(k_shadows), s_shadows));
     env_set("RECOMP_CRT", s_crt ? "1" : NULL);
     env_set("RECOMP_FULLSCREEN", s_fullscreen || gaming_mode() ? "1" : NULL);
@@ -1434,7 +1449,7 @@ static void check_mark(int x, int y, int size, SDL_Color c)
 /* ---- widgets: immediate mode --------------------------------------------- */
 
 enum {
-    W_NONE, W_PATH, W_RES, W_ASPECT, W_MSAA, W_ANISO, W_DRAWDIST, W_SHADOWS, W_LOGLEVEL, W_LANG,
+    W_NONE, W_PATH, W_RES, W_ASPECT, W_MSAA, W_ANISO, W_DRAWDIST, W_LODDIST, W_SHADOWS, W_LOGLEVEL, W_LANG,
     W_INK_COLOR, W_INK_SHARPEN, W_INK_LINES
 };
 
@@ -1629,6 +1644,9 @@ static int draw_form(int *want_play)
     y += RH + 6;
     row_label("Draw distance", L, y, RH);
     combo(W_DRAWDIST, CX, y, CW, RH, k_drawdist, N(k_drawdist), &s_drawdist);
+    y += RH + 6;
+    row_label("LOD distance", L, y, RH);
+    combo(W_LODDIST, CX, y, CW, RH, k_loddist, N(k_loddist), &s_loddist);
     y += RH + 6;
     row_label("Shadow quality", L, y, RH);
     combo(W_SHADOWS, CX, y, CW, RH, k_shadows, N(k_shadows), &s_shadows);

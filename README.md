@@ -216,6 +216,7 @@ why, the F1 menu shows it, and a setting you choose is never changed.
 | `RECOMP_GAME_DIR` | `game` | the folder with `default.xbe` and `data\` |
 | `RECOMP_ANISO` | `16` | anisotropic filtering (`0` = trilinear); the game's textures also get mip chains (`RECOMP_TEX_MIPS=0` turns those off) |
 | `RECOMP_DRAW_DIST` | automatic: `1.5` | view distance in races, times the original (`1` = original, up to `2`) |
+| `RECOMP_LOD_DIST` | `1` | how far slopes and the other riders keep their detailed shape in races, times the original (`1` = original, up to `3`). Also in the launcher and the F1 menu |
 | `RECOMP_HUD_EDGES` | `1` | widescreen: the race HUD at the screen edges instead of the 4:3 middle (`0` = middle); `RECOMP_HUD_MARGIN` insets it (% of the way) |
 | `RECOMP_MENU_STRETCH` | `0` | `1` = menus fill the screen in widescreen: the 4:3 menus, loading screens, movies, station prompts and pause menu are stretched over the whole width instead of black bars at the sides (the riders in the menus keep their proportions; races do not change). Also in the F1 menu |
 | `RECOMP_ACH_POPUPS` | `1` | `0` = no pop-up when you unlock an achievement (they are still kept). Also in the launcher and the F1 menu |
@@ -265,7 +266,7 @@ can also be edited by hand (`keys.example.ini` lists the names).
 
 **Settings menu (F1, or Back + Start on a controller).** The launcher's
 settings that can change while playing, on an overlay over the game:
-resolution, anti-aliasing, texture filtering, draw distance, rider shadows,
+resolution, anti-aliasing, texture filtering, draw distance, LOD distance, rider shadows,
 HD textures, motion blur, CRT filter, modern camera, HUD at the screen
 edges, FPS counter, fullscreen, log detail, boost cheat and autopilot. Up /
 Down picks a line, Left / Right (or Enter / A) changes it, Esc / B or F1
