@@ -72,7 +72,19 @@ static double vkr_now_ms(void)
 #define VKR_PIPE_INDEX 8192
 enum { PJ_QUEUED, PJ_BUILDING, PJ_DONE };   /* PipeEntry.state */
 
+/* Device memory for textures, in blocks of equal pieces (tex_mem_get). */
+#define TEX_PIECES 64
+struct TexBlock {
+    VkDeviceMemory mem;
+    uint64_t used;                  /* a bit per piece */
+    VkDeviceSize piece;             /* bytes, a power of two */
+    int type;                       /* memory type */
+    struct TexBlock *next;
+};
+
 struct VkrTex {
+    struct TexBlock *blk;
+    uint32_t piece, levels;  /* levels stays zero for compressed HD images */
     uint64_t key;
     uint32_t w, h;
     uint64_t bytes;                 /* device memory it counts for */
@@ -234,6 +246,10 @@ struct VkrContext {
     VkrTex *white;                  /* 1x1 fallback for unbound stages */
     VkrTex **texs;                  /* every texture, for lookup and teardown */
     uint32_t ntexs, captexs;
+    struct TexBlock *blocks;        /* memory of small textures */
+    VkrTex **dead;                  /* evicted, to be filled again or freed */
+    uint32_t ndead, capdead;
+    uint64_t dead_bytes;
     uint64_t tex_bytes;
     uint64_t tex_max;               /* the cache is emptied above this */
     uint64_t mem_used;              /* images' memory (alloc_image) */
@@ -1708,15 +1724,82 @@ uint32_t vkr_tex_generation(VkrContext *c)
     return c->tex_gen;
 }
 
+/* Memory for a texture's image: a piece of a block for a small one (up to
+ * 512 KB); its own (alloc_image) for a large one or when no block fits. */
+static int tex_mem_get(VkrContext *c, VkrTex *t)
+{
+    VkMemoryRequirements mr;
+    struct TexBlock *b;
+    VkDeviceSize piece = 4096;
+    uint32_t m;
+    vkGetImageMemoryRequirements(c->dev, t->img, &mr);
+    for (m = 0; m < c->mem.memoryTypeCount; ++m)
+        if ((mr.memoryTypeBits & (1u << m)) &&
+            (c->mem.memoryTypes[m].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT))
+            break;
+    if (m == c->mem.memoryTypeCount || mr.size > (512u << 10) || mr.alignment > (512u << 10))
+        goto single;
+    while (piece < mr.size || piece < mr.alignment)
+        piece <<= 1;
+    for (b = c->blocks; b; b = b->next)
+        if (b->piece == piece && b->type == (int)m && b->used != ~0ull)
+            break;
+    if (!b) {
+        VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+        ai.memoryTypeIndex = m;
+        ai.allocationSize = piece * TEX_PIECES;
+        if (c->mem_cap[0] && c->mem_used + ai.allocationSize > c->mem_cap[0])
+            goto single;
+        b = (struct TexBlock *)calloc(1, sizeof *b);
+        if (!b) goto single;
+        if (vkAllocateMemory(c->dev, &ai, NULL, &b->mem) != VK_SUCCESS) {
+            free(b);
+            goto single;
+        }
+        c->mem_used += ai.allocationSize;
+        b->piece = piece;
+        b->type = (int)m;
+        b->next = c->blocks;
+        c->blocks = b;
+    }
+    for (t->piece = 0; (b->used >> t->piece) & 1; ++t->piece)
+        ;
+    b->used |= 1ull << t->piece;
+    t->blk = b;
+    return vkBindImageMemory(c->dev, t->img, b->mem, t->piece * piece) == VK_SUCCESS;
+single:
+    return alloc_image(c, t->img, &t->mem) == VK_SUCCESS &&
+           vkBindImageMemory(c->dev, t->img, t->mem, 0) == VK_SUCCESS;
+}
+
+static void tex_destroy(VkrContext *c, VkrTex *t)
+{
+    struct TexBlock *b = t->blk, **p;
+    free_image(c, &t->img, &t->mem, &t->view);
+    if (b) b->used &= ~(1ull << t->piece);
+    free(t);
+    if (!b || b->used) return;
+    for (p = &c->blocks; *p != b; p = &(*p)->next)
+        ;
+    *p = b->next;
+    c->mem_used -= b->piece * TEX_PIECES;
+    vkFreeMemory(c->dev, b->mem, NULL);
+    free(b);
+}
+
 static void tex_free_all(VkrContext *c)
 {
     c->tex_gen++;
     uint32_t i;
     for (i = 0; i < c->ntexs; i++) {
-        VkrTex *t = c->texs[i];
-        free_image(c, &t->img, &t->mem, &t->view);
-        free(t);
+        tex_destroy(c, c->texs[i]);
     }
+    for (i = 0; i < c->ndead; i++)
+        tex_destroy(c, c->dead[i]);
+    free(c->dead);
+    c->dead = NULL;
+    c->ndead = c->capdead = 0;
+    c->dead_bytes = 0;
     free(c->texs);
     c->texs = NULL; c->ntexs = c->captexs = 0; c->tex_bytes = 0; c->white = NULL;
     free(c->hidx);
@@ -1764,22 +1847,29 @@ static int tex_rehash(VkrContext *c)
 
 static void tex_free_one(VkrContext *c, VkrTex *t)
 {
-    free_image(c, &t->img, &t->mem, &t->view);
     c->tex_bytes -= t->bytes;
-    free(t);
+    tex_destroy(c, t);
 }
 
-/* Textures not used for `age` flips: certainly not in flight (two frames
- * at most), and very likely dead -- a texture whose content changes every
- * frame gets a new key each time. Freed, the index rebuilt, and the
- * generation bumped so the backend drops the pointers it keeps. */
+/* Remove stale keys immediately, then spread Vulkan destruction over
+ * subsequent frames. Only ordinary images with matching mip counts can
+ * be filled again. BC7 replacements never match. */
 static void tex_evict_old(VkrContext *c, uint32_t age)
 {
     uint32_t i, k = 0, freed = 0;
     for (i = 0; i < c->ntexs; i++) {
         VkrTex *t = c->texs[i];
         if (t != c->white && c->flip_serial - t->last_use > age) {
-            tex_free_one(c, t);
+            if (c->ndead == c->capdead) {
+                uint32_t cap = c->capdead ? c->capdead * 2 : 256;
+                VkrTex **p = (VkrTex **)realloc(c->dead, cap * sizeof *p);
+                if (p) { c->dead = p; c->capdead = cap; }
+            }
+            if (c->ndead < c->capdead) {
+                c->dead[c->ndead++] = t;
+                c->dead_bytes += t->bytes;
+            } else
+                tex_free_one(c, t);
             freed++;
         } else
             c->texs[k++] = t;
@@ -1789,6 +1879,41 @@ static void tex_evict_old(VkrContext *c, uint32_t age)
     c->ntexs = k;
     c->tex_gen++;
     tex_rehash(c);
+}
+
+/* Take one out of the evicted ones, keeping their order: the oldest are freed first. */
+static VkrTex *tex_dead_take(VkrContext *c, uint32_t i)
+{
+    VkrTex *t = c->dead[i];
+    memmove(c->dead + i, c->dead + i + 1, (--c->ndead - i) * sizeof *c->dead);
+    c->dead_bytes -= t->bytes;
+    return t;
+}
+
+/* An evicted texture of this size, to be filled again: the one that changes
+ * every frame needs no new image, nor do most others. */
+static VkrTex *tex_reuse(VkrContext *c, uint32_t w, uint32_t h, uint32_t levels)
+{
+    uint32_t i;
+    for (i = 0; i < c->ndead; i++)
+        if (c->dead[i]->w == w && c->dead[i]->h == h && c->dead[i]->levels == levels) {
+            VkrTex *t = tex_dead_take(c, i);
+            c->tex_bytes -= t->bytes;
+            return t;
+        }
+    return NULL;
+}
+
+/* Once a game frame: frees evicted textures for up to half a millisecond (at
+ * least one; more when they pile up), but for some to be filled again. */
+static void tex_free_dead(VkrContext *c)
+{
+    double t0 = vkr_now_ms(), most = c->ndead > 1000 ? 2.0 : 0.5;
+    while (c->ndead > 128 || c->dead_bytes > (32u << 20)) {
+        tex_free_one(c, tex_dead_take(c, 0));
+        if (vkr_now_ms() - t0 >= most)
+            break;
+    }
 }
 
 void vkr_destroy(VkrContext *c)
@@ -2555,14 +2680,14 @@ int vkr_tex_short(const VkrContext *c)
 VkrTex *vkr_tex_create_ex(VkrContext *c, uint64_t key, uint32_t w, uint32_t h,
                           const uint32_t *pixels, int mips)
 {
-    VkrTex *t = (VkrTex *)calloc(1, sizeof *t);
+    VkrTex *t;
     uint32_t levels = 1, l;
     VkImageCreateInfo ii = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     VkBufferImageCopy cp = {0};
     uint32_t off, bytes = w * h * 4;
 
-    if (!t || !w || !h || vkr_tex_short(c) || !buf_room(c, bytes)) { free(t); return NULL; }
+    if (!w || !h || vkr_tex_short(c) || !buf_room(c, bytes)) return NULL;
     off = (c->buf_used + 15) & ~15u;
     if (c->tex_mips < 0) {
         const char *e = getenv("RECOMP_TEX_MIPS");
@@ -2571,31 +2696,38 @@ VkrTex *vkr_tex_create_ex(VkrContext *c, uint64_t key, uint32_t w, uint32_t h,
     if (mips && c->tex_mips)
         for (l = w > h ? w : h; l > 1; l >>= 1)
             levels++;
-    ii.imageType = VK_IMAGE_TYPE_2D; ii.format = VK_FORMAT_B8G8R8A8_UNORM;
-    ii.extent.width = w; ii.extent.height = h; ii.extent.depth = 1;
-    ii.mipLevels = levels; ii.arrayLayers = 1; ii.samples = VK_SAMPLE_COUNT_1_BIT;
-    ii.tiling = VK_IMAGE_TILING_OPTIMAL;
-    ii.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT
-             | (levels > 1 ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0);
-    ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    if (vkCreateImage(c->dev, &ii, NULL, &t->img) != VK_SUCCESS) { free(t); return NULL; }
-    {
-        double a0 = vkr_now_ms();
-        VkResult ar = alloc_image(c, t->img, &t->mem);
-        g_vkr_alloc_ms += vkr_now_ms() - a0;
-        g_vkr_allocs++;
-        if (ar != VK_SUCCESS) {
-            vkDestroyImage(c->dev, t->img, NULL); free(t); return NULL;
+    if (!(t = tex_reuse(c, w, h, levels))) {
+        t = (VkrTex *)calloc(1, sizeof *t);
+        if (!t) return NULL;
+        ii.imageType = VK_IMAGE_TYPE_2D; ii.format = VK_FORMAT_B8G8R8A8_UNORM;
+        ii.extent.width = w; ii.extent.height = h; ii.extent.depth = 1;
+        ii.mipLevels = levels; ii.arrayLayers = 1; ii.samples = VK_SAMPLE_COUNT_1_BIT;
+        ii.tiling = VK_IMAGE_TILING_OPTIMAL;
+        ii.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT
+                 | (levels > 1 ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0);
+        ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        if (vkCreateImage(c->dev, &ii, NULL, &t->img) != VK_SUCCESS) { free(t); return NULL; }
+        {
+            double a0 = vkr_now_ms();
+            int ok = tex_mem_get(c, t);
+            g_vkr_alloc_ms += vkr_now_ms() - a0;
+            g_vkr_allocs++;
+            if (!ok) { tex_destroy(c, t); return NULL; }
         }
+        vi.image = t->img; vi.viewType = VK_IMAGE_VIEW_TYPE_2D; vi.format = ii.format;
+        vi.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        vi.subresourceRange.levelCount = levels; vi.subresourceRange.layerCount = 1;
+        if (vkCreateImageView(c->dev, &vi, NULL, &t->view) != VK_SUCCESS) {
+            tex_destroy(c, t);
+            return NULL;
+        }
+        t->levels = levels;
+        t->w = w;
+        t->h = h;
     }
-    vkBindImageMemory(c->dev, t->img, t->mem, 0);
-    vi.image = t->img; vi.viewType = VK_IMAGE_VIEW_TYPE_2D; vi.format = ii.format;
-    vi.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    vi.subresourceRange.levelCount = levels; vi.subresourceRange.layerCount = 1;
-    vkCreateImageView(c->dev, &vi, NULL, &t->view);
-    t->key = key; t->w = w; t->h = h;
-
-    if (!begin_cmd(c)) return NULL;
+    t->key = key;
+    t->flags = 0;
+    if (!begin_cmd(c)) { tex_destroy(c, t); return NULL; }
     end_pass(c);                         /* copies are not allowed inside a pass */
     memcpy(c->buf_map + off, pixels, bytes);
     c->up_tex += off + bytes - c->buf_used;
@@ -2706,7 +2838,7 @@ VkrTex *vkr_tex_create_bc7(VkrContext *c, uint64_t key, uint32_t w, uint32_t h,
     vkCreateImageView(c->dev, &vi, NULL, &t->view);
     t->key = key; t->w = w; t->h = h; t->bytes = pos; t->flags = flags;
 
-    if (!begin_cmd(c)) { tex_free_one(c, t); return NULL; }
+    if (!begin_cmd(c)) { tex_destroy(c, t); return NULL; }
     end_pass(c);
     memcpy(c->buf_map + off, data, pos);
     c->up_hd += off + (uint32_t)pos - c->buf_used;
@@ -3735,12 +3867,15 @@ static int flip_submit(VkrContext *c)
     c->up_tex = c->up_hd = c->up_draw = 0;
     c->up_full_said = 0;
     c->upload_serial++;
-    if (++c->flip_serial % 120 == 0)     /* every ~2 s: textures unused for 5 s */
+    if (!c->hf_extra && ++c->flip_serial % 120 == 0)     /* every ~2 s: textures unused for 5 s */
         tex_evict_old(c, 300);
     if (c->mem_short) {                  /* no memory: what is not in use now goes at once */
         tex_evict_old(c, 30);
+        while (c->ndead)
+            tex_free_one(c, tex_dead_take(c, c->ndead - 1));
         c->mem_short = 0;
-    }
+    } else if (!c->hf_extra)
+        tex_free_dead(c);
     if (!c->hf_replay)                   /* else after the frame's images: vkr_hf_capture */
         tex_purge_due(c);
     return slot;
