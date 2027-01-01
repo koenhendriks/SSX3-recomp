@@ -19,7 +19,7 @@
 #include "log.h"
 #ifdef _WIN32
 #include <windows.h>
-#include <xinput.h>
+#include "sdl_pads.h"
 #else
 #include "platform/win32_compat.h"
 #include <strings.h>
@@ -626,33 +626,20 @@ static void set_open(int on)
 }
 
 #ifdef _WIN32
-typedef DWORD (WINAPI *XInputGetState_t)(DWORD, XINPUT_STATE *);
-
 /* Every connected controller's buttons together, the stick as the d-pad.
  * Not with RECOMP_NO_HOST_PAD (scripted runs). */
 static unsigned pad_buttons(void)
 {
-    static XInputGetState_t get;
-    static int tried, no_host = -1;
+    static int no_host = -1;
     unsigned b = 0;
     DWORD i;
     if (no_host < 0)
         no_host = env_on("RECOMP_NO_HOST_PAD", 0);
     if (no_host)
         return 0;
-    if (!tried) {
-        HMODULE m = LoadLibraryA("xinput1_4.dll");
-        if (!m)
-            m = LoadLibraryA("xinput9_1_0.dll");
-        if (m)
-            get = (XInputGetState_t)(void *)GetProcAddress(m, "XInputGetState");
-        tried = 1;
-    }
-    if (!get)
-        return 0;
     for (i = 0; i < 4; i++) {
         XINPUT_STATE xs;
-        if (get(i, &xs) != ERROR_SUCCESS)
+        if (sdl_pads_get_state(i, &xs) != ERROR_SUCCESS)
             continue;
         b |= xs.Gamepad.wButtons;
         if (xs.Gamepad.sThumbLY > 20000) b |= XINPUT_GAMEPAD_DPAD_UP;

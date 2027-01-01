@@ -42,6 +42,8 @@ New-Item -ItemType Directory -Force -Path $lic | Out-Null
 Copy-Item (Join-Path $rl "LICENSE") (Join-Path $lic "RecompAchievements.txt")
 Copy-Item (Join-Path $rl "sdk\third_party\rcheevos\LICENSE") (Join-Path $lic "rcheevos.txt")
 Copy-Item (Join-Path $rl "sdk\third_party\cjson\LICENSE") (Join-Path $lic "cJSON.txt")
+# SDL2, fetched by the toolkit's src\input\CMakeLists.txt
+Copy-Item (Join-Path $root "build\_deps\sdl2-src\LICENSE.txt") (Join-Path $lic "SDL2.txt")
 Copy-Item (Join-Path $root "docs\PLAYER-README.txt") (Join-Path $dir "README.txt")
 $hd = Join-Path $dir "hd-textures"
 New-Item -ItemType Directory -Force -Path $hd | Out-Null

@@ -103,7 +103,7 @@ itself). `launcher.exe` makes no update check when RecompLauncher starts it.
   [xemu](https://xemu.app) emulator: lighting, colours, snow spray,
   board trails and the display gamma ramp.
 - **Audio** through the emulated Xbox sound chip, in stereo or 5.1, plus
-  rumble on an XInput controller.
+  rumble on a controller that has it.
 - **Keyboard and controller**, fully remappable: in the launcher's
   Controls window any key and any controller button, trigger or stick
   direction can drive any Xbox control (saved as `keys.ini`).
@@ -297,8 +297,10 @@ stops at the finish line and gives the controller back in menus. Both stay
 on through every event until pressed again (`RECOMP_BOOST_CHEAT=1` /
 `RECOMP_AUTOPILOT=1` start with them on).
 
-**Controller.** An Xbox/XInput controller works without setup, rumble
-included; two controllers enable Multi Play.
+**Controller.** Any controller SDL recognises (Xbox, DualSense, DualShock and
+others) works without setup, rumble included; two controllers enable Multi
+Play. The game shows Xbox buttons: on a PlayStation controller A B X Y are
+Cross, Circle, Square and Triangle, Back is Create and Start is Options.
 
 **Logs.** Each run's log is kept as `logs\ssx3_<time>.log` beside the game
 folder, or in the [`portable`](#where-your-saves-are) folder on Windows (the

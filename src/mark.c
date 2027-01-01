@@ -15,7 +15,7 @@
 #include "log.h"
 #ifdef _WIN32
 #include <windows.h>
-#include <xinput.h>
+#include "sdl_pads.h"
 #else
 #include "platform/win32_compat.h"
 #endif
@@ -126,31 +126,16 @@ static void mark(const char *how)
  * pads report none) */
 static void battery_check(DWORD i, int *last)
 {
-    XINPUT_BATTERY_INFORMATION b;
-    int lv;
-    if (XInputGetBatteryInformation(i, BATTERY_DEVTYPE_GAMEPAD, &b) != ERROR_SUCCESS
-            || b.BatteryType == BATTERY_TYPE_WIRED || b.BatteryType == BATTERY_TYPE_DISCONNECTED)
+    char text[128];
+    const char *lv;
+    int low;
+    if (!sdl_pads_describe(i, text, sizeof text) || !(lv = strstr(text, ", battery ")))
         return;
-    lv = b.BatteryLevel;
-    if (lv != *last && *last >= 0 && lv <= BATTERY_LEVEL_LOW)
-        log_msg(LOG_WARN, "INPUT", "controller %lu: battery %s", (unsigned long)i + 1,
-                lv == BATTERY_LEVEL_EMPTY ? "empty" : "low");
-    *last = lv;
-}
-
-static const char *battery_words(DWORD i)
-{
-    XINPUT_BATTERY_INFORMATION b;
-    if (XInputGetBatteryInformation(i, BATTERY_DEVTYPE_GAMEPAD, &b) != ERROR_SUCCESS)
-        return "";
-    if (b.BatteryType == BATTERY_TYPE_WIRED)
-        return ", wired";
-    switch (b.BatteryLevel) {
-    case BATTERY_LEVEL_EMPTY:  return ", battery empty";
-    case BATTERY_LEVEL_LOW:    return ", battery low";
-    case BATTERY_LEVEL_MEDIUM: return ", battery medium";
-    default:                   return ", battery full";
-    }
+    lv += 10;
+    low = !strcmp(lv, "empty") ? 2 : !strcmp(lv, "low");
+    if (low && low != *last && *last >= 0)
+        log_msg(LOG_WARN, "INPUT", "controller %lu: battery %s", (unsigned long)i + 1, lv);
+    *last = low;
 }
 #endif
 
@@ -192,15 +177,13 @@ static DWORD WINAPI mark_thread(LPVOID unused)
             DWORD i;
             for (i = 0; i < 4; i++) {
                 XINPUT_STATE st;
-                int on = XInputGetState(i, &st) == ERROR_SUCCESS;
+                int on = sdl_pads_get_state(i, &st) == ERROR_SUCCESS;
                 if (on != connected[i]) {
                     if (on) {
-                        XINPUT_CAPABILITIES caps;
-                        int sub = XInputGetCapabilities(i, 0, &caps) == ERROR_SUCCESS ? caps.SubType : -1;
-                        log_msg(LOG_INFO, "INPUT", "controller %lu connected%s (%s%s)", (unsigned long)i + 1,
-                                connected[i] < 0 ? " at start" : "",
-                                sub == XINPUT_DEVSUBTYPE_GAMEPAD ? "gamepad" : sub < 0 ? "unknown type"
-                                    : "not a gamepad", battery_words(i));
+                        char text[128] = "";
+                        sdl_pads_describe(i, text, sizeof text);
+                        log_msg(LOG_INFO, "INPUT", "controller %lu connected%s (%s)", (unsigned long)i + 1,
+                                connected[i] < 0 ? " at start" : "", text);
                     } else if (connected[i] > 0) {
                         log_msg(LOG_WARN, "INPUT", "controller %lu disconnected", (unsigned long)i + 1);
                     }
